@@ -2,6 +2,8 @@
 
 A Notion-style Markdown editor for the docs in your projects. It runs in your browser on your own laptop and reads and writes real `.md` files in any folder you choose.
 
+**Live:** https://roshanroxx.github.io/mdocs/ (open it in Chrome or Edge on desktop)
+
 ## Run
 
 ```bash
@@ -34,3 +36,7 @@ Use **Chrome, Edge or Brave** on desktop. The app uses the File System Access AP
 | Ctrl S | Save now |
 | Alt N | New doc |
 | Ctrl \ | Show or hide the sidebar |
+
+## Deploy
+
+Every push to `main` builds and deploys the app to GitHub Pages (`.github/workflows/deploy.yml`). The hosted site only serves the app. Your files are read on your own device, after you grant the browser permission.
