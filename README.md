@@ -18,7 +18,8 @@ Use **Chrome, Edge or Brave** on desktop. The app uses the File System Access AP
 ## Features
 
 - **Multiple folders:** open several project folders side by side, like VS Code. Close any folder with the **×** on its header (files stay on disk). Reopen folders from **Recent folders** on the start screen. Open folders are remembered between visits. If the browser asks again, click the folder and choose **Allow access**.
-- **Folders and files:** a tree of `.md` / `.markdown` / `.mdx` / `.txt` files. Create, rename, delete, or drag to move. `node_modules`, `.git`, `dist` and similar folders are skipped.
+- **Export to PDF:** the ⤓ button in the top bar (or Ctrl+Shift+E) prints a clean, light-themed copy of the doc. Choose **Save as PDF** in the print dialog. Text stays selectable, and tables, code highlighting, to-dos and images are kept.
+- **Folders and files:** a tree of `.md` / `.markdown` / `.mdx` / `.txt` files. Use **New file**, **New folder** or **Add folder…**. New files start empty and go into the folder you last clicked. You can also rename, delete, or drag to move. `node_modules`, `.git`, `dist` and similar folders are skipped.
 - **Photos and PDFs (view only):** images (`png`, `jpg`, `gif`, `webp`, `avif`, `svg`, `bmp`, `ico`) and PDFs in your folders appear in the tree and open in a viewer. Images can be shown fit-to-screen or at 100%, and ← / → flips through the images in a folder. MDocs never changes these files. You can hide them from the sidebar in Appearance settings.
 - **Rich editing:** type `/` for headings, lists, to-dos, tables, quotes, code, dividers, images and doc templates (README, API endpoint, ADR, changelog, meeting notes). Markdown shortcuts also work as you type (`# `, `- `, `[] `, `> `, ```` ``` ````, `---`).
 - **Smart paste:** markdown text becomes formatted content. Web pages, Google Docs and Word keep their formatting. Cells copied from Excel or Sheets become a table. Plain text gets lists, headings and tables. Pasted or dropped screenshots are saved to `assets/` next to the doc.
@@ -34,6 +35,7 @@ Use **Chrome, Edge or Brave** on desktop. The app uses the File System Access AP
 | Ctrl K / Ctrl P | Search docs and run commands |
 | Ctrl E | Switch between Edit and Read |
 | Ctrl / | Raw markdown |
+| Ctrl Shift E | Export to PDF |
 | Ctrl S | Save now |
 | Alt N | New doc |
 | Ctrl \ | Show or hide the sidebar |

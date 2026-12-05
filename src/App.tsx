@@ -3,13 +3,14 @@ import type { Editor as TEditor } from '@tiptap/react'
 import {
   BookOpen, PenLine, Code2, Palette as PaletteIcon, Search, PanelLeft, FolderOpen, ShieldCheck,
   FileText, Sparkles, Keyboard, FolderTree, Wand2, ListTree, Check, CircleAlert, Loader2, FileType, Plus,
-  History, Folder, X, Lock, Heart, Coffee,
+  History, Folder, X, Lock, Heart, Coffee, FileDown,
 } from 'lucide-react'
 import { DONATE_URL, REPO_URL } from './config'
 import Editor, { getMarkdown, imageIO, type Heading } from './Editor'
 import Sidebar from './Sidebar'
 import Palette, { type PaletteItem } from './Palette'
 import MediaView, { formatBytes } from './MediaView'
+import { exportToPdf } from './exportPdf'
 import {
   type DirHandle, type DocNode, type FileHandle, baseName, createDir, createFile, ensurePermission, exists,
   flatten, fsSupported, getDir, idbGet, idbSet, isTxt, joinPath, mediaKind, type MediaKind, moveEntry, parentPath, pickDirectory,
@@ -400,8 +401,7 @@ export default function App() {
       return
     }
     const file = /\.\w+$/.test(name) ? name : `${name}.md`
-    const title = file.replace(/\.\w+$/, '').replace(/[-_]+/g, ' ')
-    await createFile(r, rel, file, isTxt(file) ? '' : `# ${title.charAt(0).toUpperCase() + title.slice(1)}\n\n`)
+    await createFile(r, rel, file, '') // new files start empty
     const t = await refresh()
     setMode('edit')
     await openPath(joinPath(dirPath, file), t)
@@ -492,6 +492,21 @@ export default function App() {
 
   const isMd = !!doc && !doc.txt && !doc.media
 
+  async function exportPdf() {
+    if (!isMd || !doc) return
+    await flush()
+    if (mode === 'source') {
+      // the rich view isn't mounted in raw-markdown mode — switch, then export
+      switchMode('edit')
+      return void setTimeout(exportPdf, 350)
+    }
+    const el = editorRef.current?.view.dom as HTMLElement | undefined
+    if (!el) return
+    const title = baseName(doc.path).replace(/\.(md|markdown|mdx)$/i, '')
+    notify('Choose “Save as PDF” as the printer')
+    await exportToPdf(el, title, `font-${settings.font}`)
+  }
+
   // ---------------------------------------------------------------- keyboard
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -499,6 +514,7 @@ export default function App() {
       const k = e.key.toLowerCase()
       if (mod && (k === 'k' || k === 'p')) { e.preventDefault(); setPaletteOpen((o) => !o) }
       else if (mod && k === 's') { e.preventDefault(); save() }
+      else if (mod && e.shiftKey && k === 'e' && isMd) { e.preventDefault(); e.stopPropagation(); exportPdf() }
       else if (mod && k === 'e' && isMd) { e.preventDefault(); e.stopPropagation(); switchMode(mode === 'read' ? 'edit' : 'read') }
       else if (mod && k === '/' && isMd) { e.preventDefault(); switchMode(mode === 'source' ? 'edit' : 'source') }
       else if (mod && k === '\\') { e.preventDefault(); toggleSidebar() }
@@ -541,6 +557,7 @@ export default function App() {
       ...(isMd ? [
         cmd('read', mode === 'read' ? 'Switch to editing' : 'Switch to reading mode', () => switchMode(mode === 'read' ? 'edit' : 'read'), `${MOD}+E`),
         cmd('source', mode === 'source' ? 'Back to rich editor' : 'Edit raw markdown', () => switchMode(mode === 'source' ? 'edit' : 'source'), `${MOD}+/`),
+        cmd('pdf', 'Export to PDF', exportPdf, `${MOD}+Shift+E`),
       ] : []),
       ...(doc?.txt ? [cmd('convert', 'Convert this .txt to Markdown', convertTxt)] : []),
       cmd('sidebar', 'Toggle sidebar', () => toggleSidebar(), `${MOD}+\\`),
@@ -612,6 +629,9 @@ export default function App() {
               <button className={mode === 'read' ? 'on' : ''} onClick={() => switchMode('read')} title={`Reading mode (${MOD}+E)`}><BookOpen size={15} /> Read</button>
               <button className={mode === 'source' ? 'on' : ''} onClick={() => switchMode('source')} title={`Raw markdown (${MOD}+/)`}><Code2 size={15} /> Markdown</button>
             </div>
+          )}
+          {isMd && (
+            <button className="icon-btn" title={`Export to PDF (${MOD}+Shift+E)`} onClick={exportPdf}><FileDown size={17} /></button>
           )}
           {DONATE_URL && (
             <a className="coffee-btn" href={DONATE_URL} target="_blank" rel="noopener noreferrer" title="MDocs is free — support its development" onClick={() => markNudge('donated')}>

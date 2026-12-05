@@ -47,6 +47,13 @@ export default function Sidebar(p: Props) {
     p.setExpanded(s)
   }
 
+  // The folder new files/folders go into: the last clicked folder, else the open doc's folder.
+  const [selDir, setSelDir] = useState<string | null>(null)
+  useEffect(() => setSelDir(null), [p.openPath])
+  const allDirs = new Set(flattenDirs(p.tree))
+  const target = selDir && allDirs.has(selDir) ? selDir : p.defaultDir
+  const targetName = target ? (target.includes('/') ? target.slice(target.lastIndexOf('/') + 1) : p.tree.find((n) => n.path === target)?.name ?? '') : ''
+
   const startCreate = (kind: 'file' | 'dir', dirPath: string | null) => {
     if (!dirPath) return
     toggle(dirPath, true)
@@ -89,9 +96,9 @@ export default function Sidebar(p: Props) {
           if (n.root) return (
             <div key={n.path} className="ws-block">
               <div
-                className={`tree-row ws-root${dropTarget === n.path ? ' drop' : ''}${n.locked ? ' locked' : ''}`}
+                className={`tree-row ws-root${dropTarget === n.path ? ' drop' : ''}${n.locked ? ' locked' : ''}${selDir === n.path ? ' dir-selected' : ''}`}
                 {...(n.locked ? {} : drop(n.path))}
-                onClick={() => (n.locked ? p.onGrant(n.path) : toggle(n.path))}
+                onClick={() => { if (n.locked) return p.onGrant(n.path); toggle(n.path); setSelDir(n.path) }}
                 onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ node: n, x: e.clientX, y: e.clientY }) }}
                 title={n.locked ? 'Click to allow access to this folder again' : n.name}
               >
@@ -119,12 +126,12 @@ export default function Sidebar(p: Props) {
           return (
             <div key={n.path}>
               <div
-                className={`tree-row${n.path === p.openPath ? ' selected' : ''}${dropTarget === n.path ? ' drop' : ''}`}
+                className={`tree-row${n.path === p.openPath ? ' selected' : ''}${dropTarget === n.path ? ' drop' : ''}${selDir === n.path ? ' dir-selected' : ''}`}
                 style={{ paddingLeft: 8 + depth * 14 }}
                 draggable
                 onDragStart={() => (dragNode.current = n)}
                 {...(n.kind === 'dir' ? drop(n.path) : {})}
-                onClick={() => (n.kind === 'dir' ? toggle(n.path) : p.onOpen(n))}
+                onClick={() => { if (n.kind === 'dir') { toggle(n.path); setSelDir(n.path) } else p.onOpen(n) }}
                 onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ node: n, x: e.clientX, y: e.clientY }) }}
                 title={n.path}
               >
@@ -163,8 +170,9 @@ export default function Sidebar(p: Props) {
       <div className="side-head">
         <span className="side-title">Folders</span>
         <div className="side-actions">
-          <button title="Add a folder to the workspace" onClick={p.onAddFolder}><FolderInput size={16} /></button>
-          <button title="New doc (Alt+N)" onClick={() => startCreate('file', p.defaultDir)}><FilePlus2 size={16} /></button>
+          <button title={`New file${targetName ? ` in ${targetName}` : ''}`} disabled={!target} onClick={() => startCreate('file', target)}><FilePlus2 size={16} /></button>
+          <button title={`New folder${targetName ? ` in ${targetName}` : ''}`} disabled={!target} onClick={() => startCreate('dir', target)}><FolderPlus size={16} /></button>
+          <button title="Add a folder from your computer" onClick={p.onAddFolder}><FolderInput size={16} /></button>
           <button title="Collapse all" onClick={() => p.setExpanded(new Set())}><ChevronsDownUp size={16} /></button>
           <button title="Refresh from disk" onClick={p.onRefresh}><RefreshCw size={15} /></button>
         </div>
@@ -178,7 +186,12 @@ export default function Sidebar(p: Props) {
         onContextMenu={(e) => { e.preventDefault(); setMenu({ node: null, x: e.clientX, y: e.clientY }) }}
       >
         {renderNodes(p.tree, 0, '')}
-        <button className="add-folder" onClick={p.onAddFolder}><FolderInput size={14} /> Add folder…</button>
+        <div className="add-row">
+          <button onClick={() => startCreate('file', target)} disabled={!target} title={targetName ? `New empty file in ${targetName}` : 'Open a folder first'}><FilePlus2 size={14} /> New file</button>
+          <button onClick={() => startCreate('dir', target)} disabled={!target} title={targetName ? `New empty folder in ${targetName}` : 'Open a folder first'}><FolderPlus size={14} /> New folder</button>
+          <button onClick={p.onAddFolder} title="Add a folder from your computer"><FolderInput size={14} /> Add folder…</button>
+        </div>
+        {targetName && <div className="add-target">New items go in <b>{targetName}</b></div>}
       </div>
       {DONATE_URL && (
         <a className="support" href={DONATE_URL} target="_blank" rel="noopener noreferrer">
@@ -242,4 +255,9 @@ function NameInput({ depth, kind, initial, onSubmit, onCancel }: { depth: number
       />
     </div>
   )
+}
+
+function flattenDirs(nodes: DocNode[], acc: string[] = []): string[] {
+  for (const n of nodes) if (n.kind === 'dir' && !n.locked) { acc.push(n.path); flattenDirs(n.children ?? [], acc) }
+  return acc
 }
