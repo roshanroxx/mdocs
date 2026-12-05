@@ -9,9 +9,10 @@ import { DONATE_URL, REPO_URL } from './config'
 import Editor, { getMarkdown, imageIO, type Heading } from './Editor'
 import Sidebar from './Sidebar'
 import Palette, { type PaletteItem } from './Palette'
+import MediaView, { formatBytes } from './MediaView'
 import {
   type DirHandle, type DocNode, type FileHandle, baseName, createDir, createFile, ensurePermission, exists,
-  flatten, fsSupported, getDir, idbGet, idbSet, isTxt, joinPath, moveEntry, parentPath, pickDirectory,
+  flatten, fsSupported, getDir, idbGet, idbSet, isTxt, joinPath, mediaKind, type MediaKind, moveEntry, parentPath, pickDirectory,
   readFile, removeEntry, scan, writeFile,
 } from './fs'
 import { slugify, splitFrontMatter, txtToMarkdown } from './convert'
@@ -20,7 +21,10 @@ import { THEMES, type Settings, loadSettings, saveSettings } from './settings'
 
 type Mode = 'edit' | 'read' | 'source'
 type Status = 'saved' | 'saving' | 'unsaved' | 'error'
-interface OpenDoc { path: string; handle: FileHandle; fm: string; txt: boolean; lastModified: number }
+interface OpenDoc {
+  path: string; handle: FileHandle; fm: string; txt: boolean; lastModified: number
+  media?: MediaKind; url?: string; size?: number // photos & PDFs: view only
+}
 interface Workspace { id: string; handle: DirHandle; granted: boolean }
 
 const newId = () => Math.random().toString(36).slice(2, 8)
@@ -58,6 +62,8 @@ export default function App() {
   const editorRef = useRef<TEditor | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<Workspace[]>([])
+  const mediaRef = useRef(settings.media)
+  mediaRef.current = settings.media
 
   const notify = useCallback((msg: string) => {
     setToast(msg)
@@ -98,7 +104,7 @@ export default function App() {
   const refresh = useCallback(async () => {
     const t: DocNode[] = []
     for (const ws of wsRef.current) {
-      const children = ws.granted ? await scan(ws.handle, ws.id).catch(() => []) : []
+      const children = ws.granted ? await scan(ws.handle, ws.id, { media: mediaRef.current }).catch(() => []) : []
       t.push({ kind: 'dir', name: ws.handle.name, path: ws.id, handle: ws.handle, root: true, locked: !ws.granted, children })
     }
     setTree(t)
@@ -214,11 +220,13 @@ export default function App() {
     return wsRef.current.find((w) => w.granted)?.id ?? null
   }
 
+  useEffect(() => { if (wsRef.current.length) refresh() }, [settings.media])
+
   // ---------------------------------------------------------------- saving
   const save = useCallback(async () => {
     const d = docRef.current
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null }
-    if (!d) return
+    if (!d || d.media) return
     setStatus('saving')
     try {
       const text = d.txt ? body.current : d.fm + body.current.trimEnd() + '\n'
@@ -253,7 +261,7 @@ export default function App() {
   useEffect(() => {
     const check = async () => {
       const d = docRef.current
-      if (!d || saveTimer.current) return
+      if (!d || d.media || saveTimer.current) return
       try {
         const { text, lastModified } = await readFile(d.handle)
         if (lastModified > d.lastModified + 5) {
@@ -276,11 +284,20 @@ export default function App() {
     await flush()
     try {
       const fh = node.handle as FileHandle
-      const { text, lastModified } = await readFile(fh)
-      const txt = isTxt(node.name)
-      const { fm, body: b } = txt ? { fm: '', body: text } : splitFrontMatter(text)
+      const media = mediaKind(node.name)
+      let b = ''
+      if (media) {
+        // Photos & PDFs: view only — never read as text, never saved.
+        const file = await fh.getFile()
+        setDoc({ path: node.path, handle: fh, fm: '', txt: false, lastModified: file.lastModified, media, url: URL.createObjectURL(file), size: file.size })
+      } else {
+        const { text, lastModified } = await readFile(fh)
+        const txt = isTxt(node.name)
+        const split = txt ? { fm: '', body: text } : splitFrontMatter(text)
+        b = split.body
+        setDoc({ path: node.path, handle: fh, fm: split.fm, txt, lastModified })
+      }
       body.current = b
-      setDoc({ path: node.path, handle: fh, fm, txt, lastModified })
       setDocKey((k) => k + 1)
       setStatus('saved')
       setHeadings([])
@@ -300,6 +317,9 @@ export default function App() {
       notify(`Could not open: ${e.message}`)
     }
   }
+
+  // Free the memory of the previous photo/PDF when another file is opened
+  useEffect(() => () => { if (doc?.url) URL.revokeObjectURL(doc.url) }, [doc?.url])
 
   async function openPath(path: string, t = tree) {
     const node = flatten(t).find((n) => n.path === path)
@@ -458,15 +478,19 @@ export default function App() {
   }
 
   // ---------------------------------------------------------------- modes
-  const [sidebarBeforeRead, setSidebarBeforeRead] = useState(true)
+  // Reading mode hides the sidebar temporarily — never changes the saved setting.
+  const [readSidebar, setReadSidebar] = useState(false)
+  const sidebarVisible = mode === 'read' ? readSidebar : settings.sidebar
+  const toggleSidebar = () => (mode === 'read' ? setReadSidebar(!readSidebar) : set({ sidebar: !settings.sidebar }))
   function switchMode(m: Mode) {
     if (mode === m) return
-    if (m === 'read') { setSidebarBeforeRead(settings.sidebar); set({ sidebar: false }) }
-    if (mode === 'read') set({ sidebar: sidebarBeforeRead })
+    if (m === 'read') setReadSidebar(false)
     // Entering/leaving raw markdown: rebuild the view from the latest text
     if (mode === 'source' || m === 'source') setDocKey((k) => k + 1)
     setMode(m)
   }
+
+  const isMd = !!doc && !doc.txt && !doc.media
 
   // ---------------------------------------------------------------- keyboard
   useEffect(() => {
@@ -475,9 +499,9 @@ export default function App() {
       const k = e.key.toLowerCase()
       if (mod && (k === 'k' || k === 'p')) { e.preventDefault(); setPaletteOpen((o) => !o) }
       else if (mod && k === 's') { e.preventDefault(); save() }
-      else if (mod && k === 'e' && doc && !doc.txt) { e.preventDefault(); e.stopPropagation(); switchMode(mode === 'read' ? 'edit' : 'read') }
-      else if (mod && k === '/' && doc && !doc.txt) { e.preventDefault(); switchMode(mode === 'source' ? 'edit' : 'source') }
-      else if (mod && k === '\\') { e.preventDefault(); set({ sidebar: !settings.sidebar }) }
+      else if (mod && k === 'e' && isMd) { e.preventDefault(); e.stopPropagation(); switchMode(mode === 'read' ? 'edit' : 'read') }
+      else if (mod && k === '/' && isMd) { e.preventDefault(); switchMode(mode === 'source' ? 'edit' : 'source') }
+      else if (mod && k === '\\') { e.preventDefault(); toggleSidebar() }
       else if (e.altKey && k === 'n') { e.preventDefault(); quickNewDoc() }
       else if (k === 'escape' && mode === 'read' && !paletteOpen) switchMode('edit')
     }
@@ -514,12 +538,12 @@ export default function App() {
     return [
       ...files,
       cmd('new', 'New doc', quickNewDoc, 'Alt+N'),
-      ...(doc && !doc.txt ? [
+      ...(isMd ? [
         cmd('read', mode === 'read' ? 'Switch to editing' : 'Switch to reading mode', () => switchMode(mode === 'read' ? 'edit' : 'read'), `${MOD}+E`),
         cmd('source', mode === 'source' ? 'Back to rich editor' : 'Edit raw markdown', () => switchMode(mode === 'source' ? 'edit' : 'source'), `${MOD}+/`),
       ] : []),
       ...(doc?.txt ? [cmd('convert', 'Convert this .txt to Markdown', convertTxt)] : []),
-      cmd('sidebar', 'Toggle sidebar', () => set({ sidebar: !settings.sidebar }), `${MOD}+\\`),
+      cmd('sidebar', 'Toggle sidebar', () => toggleSidebar(), `${MOD}+\\`),
       cmd('toc', 'Toggle outline', () => set({ toc: !settings.toc })),
       cmd('folder', 'Add folder to workspace…', openFolder),
       ...workspaces.map((w) => cmd('close-' + w.id, `Close folder: ${w.handle.name}`, () => closeWorkspace(w.id))),
@@ -539,14 +563,17 @@ export default function App() {
   if (!ready) return null
   if (!workspaces.length) return <Welcome onOpen={openFolder} recent={recent} onOpenRecent={addWorkspace} onForget={forgetRecent} toast={toast} />
 
-  const showToc = settings.toc && headings.length >= 2 && !doc?.txt && mode !== 'source'
+  const showToc = settings.toc && headings.length >= 2 && isMd && mode !== 'source'
+  const siblings = doc?.media === 'image'
+    ? flatten(tree).filter((n) => n.kind === 'file' && parentPath(n.path) === parentPath(doc.path) && mediaKind(n.name) === 'image')
+    : []
   const crumbs = doc ? displayPath(doc.path).split('/') : []
   const readMins = Math.max(1, Math.round(words / 220))
 
   return (
     <div className={`app font-${settings.font} width-${settings.width} mode-${mode}`} style={{ ['--doc-size' as any]: `${settings.size}px` }}>
       {mode === 'read' && <div className="progress" style={{ transform: `scaleX(${progress})` }} />}
-      {settings.sidebar && (
+      {sidebarVisible && (
         <Sidebar
           tree={tree}
           defaultDir={defaultDir()}
@@ -568,7 +595,7 @@ export default function App() {
 
       <main className="main">
         <header className="topbar">
-          <button className="icon-btn" title={`Toggle sidebar (${MOD}+\\)`} onClick={() => set({ sidebar: !settings.sidebar })}><PanelLeft size={17} /></button>
+          <button className="icon-btn" title={`Toggle sidebar (${MOD}+\\)`} onClick={() => toggleSidebar()}><PanelLeft size={17} /></button>
           <div className="crumbs">
             {crumbs.map((c, i) => (
               <span key={i} className={i === crumbs.length - 1 ? 'crumb-last' : 'crumb'}>
@@ -577,9 +604,9 @@ export default function App() {
               </span>
             ))}
           </div>
-          {doc && <SaveBadge status={status} />}
+          {doc && !doc.media && <SaveBadge status={status} />}
           <div className="grow" />
-          {doc && !doc.txt && (
+          {isMd && (
             <div className="segmented" role="tablist">
               <button className={mode === 'edit' ? 'on' : ''} onClick={() => switchMode('edit')} title="Edit (rich text)"><PenLine size={15} /> Edit</button>
               <button className={mode === 'read' ? 'on' : ''} onClick={() => switchMode('read')} title={`Reading mode (${MOD}+E)`}><BookOpen size={15} /> Read</button>
@@ -599,7 +626,18 @@ export default function App() {
         </header>
 
         <div className="body">
-          <div className="scroll" ref={scrollRef}>
+          {doc?.media && doc.url && (
+            <MediaView
+              name={baseName(doc.path)}
+              kind={doc.media}
+              url={doc.url}
+              size={doc.size ?? 0}
+              siblings={siblings}
+              currentPath={doc.path}
+              onOpen={openNode}
+            />
+          )}
+          <div className="scroll" ref={scrollRef} hidden={!!doc?.media}>
             {!doc && <Empty locked={tree.some((n) => n.locked)} hasDocs={flatten(tree).some((n) => n.kind === 'file')} onNew={quickNewDoc} onStarter={createStarter} onSearch={() => setPaletteOpen(true)} />}
 
             {doc?.txt && (
@@ -613,7 +651,7 @@ export default function App() {
               </div>
             )}
 
-            {doc && !doc.txt && mode === 'source' && (
+            {isMd && mode === 'source' && (
               <div className="doc">
                 <textarea
                   key={docKey}
@@ -629,7 +667,7 @@ export default function App() {
               </div>
             )}
 
-            {doc && !doc.txt && mode !== 'source' && (
+            {isMd && mode !== 'source' && (
               <div className="doc">
                 {mode === 'read' && <div className="read-meta">{readMins} min read · {words.toLocaleString()} words</div>}
                 <Editor
@@ -659,11 +697,12 @@ export default function App() {
 
         {doc && (
           <footer className="statusbar">
-            <span>{words.toLocaleString()} words</span>
-            <span>{readMins} min read</span>
-            {mode === 'edit' && <span className="hint">Type <kbd>/</kbd> for blocks · {MOD}+click a link to open it</span>}
+            {!doc.media && <span>{words.toLocaleString()} words</span>}
+            {!doc.media && <span>{readMins} min read</span>}
+            {doc.media === 'image' && siblings.length > 1 && <span className="hint">Use <kbd>←</kbd> <kbd>→</kbd> to browse images in this folder</span>}
+            {isMd && mode === 'edit' && <span className="hint">Type <kbd>/</kbd> for blocks · {MOD}+click a link to open it</span>}
             <div className="grow" />
-            <span>{doc.txt ? 'Plain text' : 'Markdown'}</span>
+            <span>{doc.media === 'image' ? `Image · ${formatBytes(doc.size ?? 0)}` : doc.media === 'pdf' ? `PDF · ${formatBytes(doc.size ?? 0)}` : doc.txt ? 'Plain text' : 'Markdown'}</span>
           </footer>
         )}
       </main>
@@ -782,6 +821,7 @@ function SettingsPanel({ settings, set, onClose }: { settings: Settings; set: (p
         ))}
       </div>
       <label className="set-check"><input type="checkbox" checked={settings.toc} onChange={(e) => set({ toc: e.target.checked })} /> Show outline</label>
+      <label className="set-check"><input type="checkbox" checked={settings.media} onChange={(e) => set({ media: e.target.checked })} /> Show photos & PDFs in sidebar</label>
     </div>
   )
 }

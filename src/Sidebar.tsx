@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ChevronRight, FileText, FilePlus2, Folder, FolderOpen, FolderPlus, RefreshCw, MoreHorizontal,
-  Pencil, Trash2, Search, FileType, ChevronsDownUp, FolderInput, X, Lock, FolderX, Heart,
+  Pencil, Trash2, Search, FileType, ChevronsDownUp, FolderInput, X, Lock, FolderX, Heart, Image as ImageIcon,
 } from 'lucide-react'
 import { DONATE_URL } from './config'
-import { type DocNode, isTxt, parentPath } from './fs'
+import { type DocNode, isTxt, mediaKind, parentPath } from './fs'
 
 interface Props {
   tree: DocNode[]
@@ -136,7 +136,9 @@ export default function Sidebar(p: Props) {
                 ) : (
                   <>
                     <span className="chev-space" />
-                    {isTxt(n.name) ? <FileType size={15} className="ico-txt" /> : <FileText size={15} className="ico-file" />}
+                    {mediaKind(n.name) === 'image' ? <ImageIcon size={15} className="ico-img" />
+                      : mediaKind(n.name) === 'pdf' ? <FileText size={15} className="ico-pdf" />
+                      : isTxt(n.name) ? <FileType size={15} className="ico-txt" /> : <FileText size={15} className="ico-file" />}
                   </>
                 )}
                 <span className="tree-name">{n.kind === 'file' ? n.name.replace(/\.(md|markdown)$/i, '') : n.name}</span>

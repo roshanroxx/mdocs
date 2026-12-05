@@ -5,6 +5,7 @@ export interface Settings {
   width: 'normal' | 'wide' | 'full'
   sidebar: boolean
   toc: boolean
+  media: boolean // show photos & PDFs in the sidebar
 }
 
 export const THEMES = [
@@ -20,7 +21,7 @@ export const THEMES = [
   { id: 'contrast', name: 'High contrast', bg: '#000000', fg: '#ffffff', accent: '#ffd400' },
 ]
 
-const DEFAULTS: Settings = { theme: 'system', font: 'sans', size: 16, width: 'normal', sidebar: true, toc: true }
+const DEFAULTS: Settings = { theme: 'system', font: 'sans', size: 16, width: 'normal', sidebar: true, toc: true, media: true }
 
 export function loadSettings(): Settings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('mdocs.settings') ?? '{}') } } catch { return DEFAULTS }

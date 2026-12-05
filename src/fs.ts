@@ -18,6 +18,13 @@ export interface DocNode {
 export const DOC_EXT = /\.(md|markdown|mdx|txt)$/i
 export const isTxt = (name: string) => /\.txt$/i.test(name)
 
+// View-only files: photos and PDFs
+export const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i
+export const PDF_EXT = /\.pdf$/i
+export type MediaKind = 'image' | 'pdf'
+export const mediaKind = (name: string): MediaKind | null =>
+  IMAGE_EXT.test(name) ? 'image' : PDF_EXT.test(name) ? 'pdf' : null
+
 const IGNORE = new Set([
   'node_modules', '.git', '.svn', '.hg', 'dist', 'build', '.next', '.nuxt', '.cache',
   'target', 'vendor', '__pycache__', '.venv', 'venv', '.idea', '.vscode', 'coverage',
@@ -40,16 +47,16 @@ export async function ensurePermission(h: FileSystemHandle, request: boolean): P
 }
 
 /** Recursively scan a folder. Keeps doc files and folders that contain docs (or are empty). */
-export async function scan(dir: DirHandle, base = ''): Promise<DocNode[]> {
+export async function scan(dir: DirHandle, base = '', opts = { media: true }): Promise<DocNode[]> {
   const out: DocNode[] = []
   for await (const entry of (dir as any).values() as AsyncIterable<FileSystemHandle>) {
     const path = base ? `${base}/${entry.name}` : entry.name
     if (entry.kind === 'directory') {
       if (IGNORE.has(entry.name) || entry.name.startsWith('.')) continue
-      const children = await scan(entry as DirHandle, path)
+      const children = await scan(entry as DirHandle, path, opts)
       const empty = await isEmptyDir(entry as DirHandle)
       if (children.length || empty) out.push({ kind: 'dir', name: entry.name, path, handle: entry as DirHandle, children })
-    } else if (DOC_EXT.test(entry.name)) {
+    } else if (DOC_EXT.test(entry.name) || (opts.media && mediaKind(entry.name))) {
       out.push({ kind: 'file', name: entry.name, path, handle: entry as FileHandle })
     }
   }
