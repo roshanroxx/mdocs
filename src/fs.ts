@@ -1,0 +1,182 @@
+// File System Access API helpers (Chrome / Edge / Opera / Brave).
+// Gives the app real read/write access to a folder on the user's device,
+// after the browser asks the user for permission.
+
+export type DirHandle = FileSystemDirectoryHandle
+export type FileHandle = FileSystemFileHandle
+
+export interface DocNode {
+  kind: 'file' | 'dir'
+  name: string
+  path: string // "<workspaceId>/docs/api/auth.md" — first segment identifies the open folder
+  handle: FileHandle | DirHandle
+  children?: DocNode[]
+  root?: boolean // a top-level workspace folder
+  locked?: boolean // workspace folder whose permission must be re-granted
+}
+
+export const DOC_EXT = /\.(md|markdown|mdx|txt)$/i
+export const isTxt = (name: string) => /\.txt$/i.test(name)
+
+const IGNORE = new Set([
+  'node_modules', '.git', '.svn', '.hg', 'dist', 'build', '.next', '.nuxt', '.cache',
+  'target', 'vendor', '__pycache__', '.venv', 'venv', '.idea', '.vscode', 'coverage',
+  'out', '.turbo', '.gradle', 'bin', 'obj', '.DS_Store',
+])
+
+export const fsSupported = () => typeof (window as any).showDirectoryPicker === 'function'
+
+export async function pickDirectory(): Promise<DirHandle> {
+  return (window as any).showDirectoryPicker({ id: 'mdocs', mode: 'readwrite' })
+}
+
+/** Returns true when we have (or were just granted) read/write permission. */
+export async function ensurePermission(h: FileSystemHandle, request: boolean): Promise<boolean> {
+  const opts = { mode: 'readwrite' }
+  const anyH = h as any
+  if ((await anyH.queryPermission(opts)) === 'granted') return true
+  if (!request) return false
+  return (await anyH.requestPermission(opts)) === 'granted'
+}
+
+/** Recursively scan a folder. Keeps doc files and folders that contain docs (or are empty). */
+export async function scan(dir: DirHandle, base = ''): Promise<DocNode[]> {
+  const out: DocNode[] = []
+  for await (const entry of (dir as any).values() as AsyncIterable<FileSystemHandle>) {
+    const path = base ? `${base}/${entry.name}` : entry.name
+    if (entry.kind === 'directory') {
+      if (IGNORE.has(entry.name) || entry.name.startsWith('.')) continue
+      const children = await scan(entry as DirHandle, path)
+      const empty = await isEmptyDir(entry as DirHandle)
+      if (children.length || empty) out.push({ kind: 'dir', name: entry.name, path, handle: entry as DirHandle, children })
+    } else if (DOC_EXT.test(entry.name)) {
+      out.push({ kind: 'file', name: entry.name, path, handle: entry as FileHandle })
+    }
+  }
+  return out.sort((a, b) =>
+    a.kind !== b.kind ? (a.kind === 'dir' ? -1 : 1) : a.name.localeCompare(b.name, undefined, { numeric: true }),
+  )
+}
+
+async function isEmptyDir(dir: DirHandle) {
+  for await (const _ of (dir as any).keys()) return false
+  return true
+}
+
+export function flatten(nodes: DocNode[], acc: DocNode[] = []): DocNode[] {
+  for (const n of nodes) {
+    acc.push(n)
+    if (n.children) flatten(n.children, acc)
+  }
+  return acc
+}
+
+export async function readFile(h: FileHandle) {
+  const f = await h.getFile()
+  return { text: await f.text(), lastModified: f.lastModified }
+}
+
+export async function writeFile(h: FileHandle, text: string) {
+  const w = await (h as any).createWritable()
+  await w.write(text)
+  await w.close()
+  return (await h.getFile()).lastModified
+}
+
+export async function getDir(root: DirHandle, path: string, create = false): Promise<DirHandle> {
+  let d = root
+  for (const part of path.split('/').filter(Boolean)) d = await d.getDirectoryHandle(part, { create })
+  return d
+}
+
+export const parentPath = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
+export const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1)
+export const joinPath = (a: string, b: string) => (a ? `${a}/${b}` : b)
+
+export async function exists(dir: DirHandle, name: string) {
+  try { await dir.getFileHandle(name); return true } catch {}
+  try { await dir.getDirectoryHandle(name); return true } catch {}
+  return false
+}
+
+export async function createFile(root: DirHandle, dirPath: string, name: string, content = '') {
+  const dir = await getDir(root, dirPath)
+  if (await exists(dir, name)) throw new Error(`"${name}" already exists`)
+  const fh = await dir.getFileHandle(name, { create: true })
+  await writeFile(fh, content)
+  return fh
+}
+
+export async function createDir(root: DirHandle, dirPath: string, name: string) {
+  const dir = await getDir(root, dirPath)
+  if (await exists(dir, name)) throw new Error(`"${name}" already exists`)
+  return dir.getDirectoryHandle(name, { create: true })
+}
+
+export async function removeEntry(root: DirHandle, path: string) {
+  const dir = await getDir(root, parentPath(path))
+  await dir.removeEntry(baseName(path), { recursive: true })
+}
+
+async function copyDir(src: DirHandle, dst: DirHandle) {
+  for await (const e of (src as any).values() as AsyncIterable<FileSystemHandle>) {
+    if (e.kind === 'file') {
+      const f = await (e as FileHandle).getFile()
+      const nf = await dst.getFileHandle(e.name, { create: true })
+      const w = await (nf as any).createWritable()
+      await w.write(f)
+      await w.close()
+    } else {
+      await copyDir(e as DirHandle, await dst.getDirectoryHandle(e.name, { create: true }))
+    }
+  }
+}
+
+/** Rename or move a file/folder — also between two different open folders. */
+export async function moveEntry(srcRoot: DirHandle, srcRel: string, node: DocNode, dstDir: DirHandle, newName: string) {
+  if (await exists(dstDir, newName)) throw new Error(`"${newName}" already exists`)
+  const h = node.handle as any
+  if (typeof h.move === 'function') {
+    try {
+      await h.move(dstDir, newName)
+      return
+    } catch { /* fall back to copy + delete */ }
+  }
+  if (node.kind === 'file') {
+    const f = await (node.handle as FileHandle).getFile()
+    const nf = await dstDir.getFileHandle(newName, { create: true })
+    const w = await (nf as any).createWritable()
+    await w.write(f)
+    await w.close()
+  } else {
+    await copyDir(node.handle as DirHandle, await dstDir.getDirectoryHandle(newName, { create: true }))
+  }
+  await removeEntry(srcRoot, srcRel)
+}
+
+// ---- remember open folders (handles can be stored in IndexedDB) ----
+function idb(): Promise<IDBDatabase> {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('mdocs', 1)
+    r.onupgradeneeded = () => r.result.createObjectStore('kv')
+    r.onsuccess = () => res(r.result)
+    r.onerror = () => rej(r.error)
+  })
+}
+export async function idbSet(key: string, val: unknown) {
+  const db = await idb()
+  await new Promise((res, rej) => {
+    const tx = db.transaction('kv', 'readwrite')
+    tx.objectStore('kv').put(val, key)
+    tx.oncomplete = res
+    tx.onerror = () => rej(tx.error)
+  })
+}
+export async function idbGet<T>(key: string): Promise<T | undefined> {
+  const db = await idb()
+  return new Promise((res, rej) => {
+    const r = db.transaction('kv').objectStore('kv').get(key)
+    r.onsuccess = () => res(r.result as T)
+    r.onerror = () => rej(r.error)
+  })
+}

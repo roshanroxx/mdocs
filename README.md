@@ -1,0 +1,36 @@
+# MDocs
+
+A Notion-style Markdown editor for the docs in your projects. It runs in your browser on your own laptop and reads and writes real `.md` files in any folder you choose.
+
+## Run
+
+```bash
+npm install
+npm run dev        # opens http://localhost:5173
+```
+
+On Windows you can also double-click `start.bat`.
+
+Use **Chrome, Edge or Brave** on desktop. The app uses the File System Access API. The browser asks for permission to view and edit the folder you pick, and remembers the folder for next time. Nothing is uploaded.
+
+## Features
+
+- **Multiple folders:** open several project folders side by side, like VS Code. Close any folder with the **×** on its header (files stay on disk). Reopen folders from **Recent folders** on the start screen. Open folders are remembered between visits. If the browser asks again, click the folder and choose **Allow access**.
+- **Folders and files:** a tree of `.md` / `.markdown` / `.mdx` / `.txt` files. Create, rename, delete, or drag to move. `node_modules`, `.git`, `dist` and similar folders are skipped.
+- **Rich editing:** type `/` for headings, lists, to-dos, tables, quotes, code, dividers, images and doc templates (README, API endpoint, ADR, changelog, meeting notes). Markdown shortcuts also work as you type (`# `, `- `, `[] `, `> `, ```` ``` ````, `---`).
+- **Smart paste:** markdown text becomes formatted content. Web pages, Google Docs and Word keep their formatting. Cells copied from Excel or Sheets become a table. Plain text gets lists, headings and tables. Pasted or dropped screenshots are saved to `assets/` next to the doc.
+- **.txt to .md:** open a `.txt` file and click **Convert to .md**. The original is kept.
+- **Three modes:** Edit, Read (focused view with an outline and reading progress) and raw Markdown.
+- **Themes:** System, Light, Dark, Sepia, Nord, Solarized, Ocean, Forest, Rose and High contrast. Also choose sans, serif or mono fonts, text size and page width.
+- **Project docs:** relative links like `./other.md` open the linked doc (Ctrl+click while editing). Front matter is preserved. Files are saved automatically, and a doc reloads if another program changes it.
+
+## Shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Ctrl K / Ctrl P | Search docs and run commands |
+| Ctrl E | Switch between Edit and Read |
+| Ctrl / | Raw markdown |
+| Ctrl S | Save now |
+| Alt N | New doc |
+| Ctrl \ | Show or hide the sidebar |
