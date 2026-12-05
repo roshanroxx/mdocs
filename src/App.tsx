@@ -1008,7 +1008,7 @@ function SettingsPanel({ settings, set, onClose }: { settings: Settings; set: (p
 
 function Welcome({ onOpen, onOpenFiles, recent, onOpenRecent, onForget, toast }: { onOpen: () => void; onOpenFiles: () => void; recent: DirHandle[]; onOpenRecent: (h: DirHandle) => void; onForget: (h: DirHandle) => void; toast: string | null }) {
   return (
-    <div className="welcome">
+    <main className="welcome">
       <div className="welcome-card">
         <div className="logo">M</div>
         <h1>MDocs</h1>
@@ -1053,7 +1053,7 @@ function Welcome({ onOpen, onOpenFiles, recent, onOpenRecent, onForget, toast }:
         </p>
       </div>
       {toast && <div className="toast">{toast}</div>}
-    </div>
+    </main>
   )
 }
 
@@ -1089,7 +1089,7 @@ function Empty({ locked, hasDocs, onNew, onStarter, onSearch }: { locked: boolea
 
 function Unsupported() {
   return (
-    <div className="welcome">
+    <main className="welcome">
       <div className="welcome-card">
         <div className="logo">M</div>
         <h1>Browser not supported</h1>
@@ -1099,6 +1099,6 @@ function Unsupported() {
         </p>
         <p className="perm">Please open this page in one of those browsers.</p>
       </div>
-    </div>
+    </main>
   )
 }
