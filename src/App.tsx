@@ -3,8 +3,9 @@ import type { Editor as TEditor } from '@tiptap/react'
 import {
   BookOpen, PenLine, Code2, Palette as PaletteIcon, Search, PanelLeft, FolderOpen, ShieldCheck,
   FileText, Sparkles, Keyboard, FolderTree, Wand2, ListTree, Check, CircleAlert, Loader2, FileType, Plus,
-  History, Folder, X, Lock,
+  History, Folder, X, Lock, Heart,
 } from 'lucide-react'
+import { DONATE_URL, REPO_URL } from './config'
 import Editor, { getMarkdown, imageIO, type Heading } from './Editor'
 import Sidebar from './Sidebar'
 import Palette, { type PaletteItem } from './Palette'
@@ -522,6 +523,7 @@ export default function App() {
       ...recent.filter((r) => !workspaces.some((w) => w.handle.name === r.name)).map((r, i) => cmd('recent-' + i, `Open recent: ${r.name}`, () => addWorkspace(r))),
       cmd('refresh', 'Refresh files from disk', () => refresh()),
       cmd('starter', 'Create starter project docs', createStarter),
+      ...(DONATE_URL ? [cmd('donate', 'Support MDocs ♥', () => window.open(DONATE_URL, '_blank', 'noopener'), 'Donate')] : []),
       ...THEMES.map((t) => cmd('theme-' + t.id, `Theme: ${t.name}`, () => set({ theme: t.id }))),
       cmd('font-sans', 'Font: Sans', () => set({ font: 'sans' })),
       cmd('font-serif', 'Font: Serif', () => set({ font: 'serif' })),
@@ -758,6 +760,12 @@ function Welcome({ onOpen, recent, onOpenRecent, onForget, toast }: { onOpen: ()
           <div><BookOpen size={18} /><b>Reading mode</b><span>Distraction-free with outline</span></div>
           <div><PaletteIcon size={18} /><b>Themes</b><span>Light, dark, sepia & more</span></div>
         </div>
+        <p className="welcome-foot">
+          Free and open source · <a href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
+          {DONATE_URL && (
+            <> · <a href={DONATE_URL} target="_blank" rel="noopener noreferrer" className="donate"><Heart size={13} /> Support MDocs</a></>
+          )}
+        </p>
       </div>
       {toast && <div className="toast">{toast}</div>}
     </div>

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ChevronRight, FileText, FilePlus2, Folder, FolderOpen, FolderPlus, RefreshCw, MoreHorizontal,
-  Pencil, Trash2, Search, FileType, ChevronsDownUp, FolderInput, X, Lock, FolderX,
+  Pencil, Trash2, Search, FileType, ChevronsDownUp, FolderInput, X, Lock, FolderX, Heart,
 } from 'lucide-react'
+import { DONATE_URL } from './config'
 import { type DocNode, isTxt, parentPath } from './fs'
 
 interface Props {
@@ -177,6 +178,11 @@ export default function Sidebar(p: Props) {
         {renderNodes(p.tree, 0, '')}
         <button className="add-folder" onClick={p.onAddFolder}><FolderInput size={14} /> Add folder…</button>
       </div>
+      {DONATE_URL && (
+        <a className="support" href={DONATE_URL} target="_blank" rel="noopener noreferrer">
+          <Heart size={14} /> Support MDocs
+        </a>
+      )}
 
       {menu && (
         <div className="ctx-menu" style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 200) }} onClick={(e) => e.stopPropagation()}>

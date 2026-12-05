@@ -40,3 +40,7 @@ Use **Chrome, Edge or Brave** on desktop. The app uses the File System Access AP
 ## Deploy
 
 Every push to `main` builds and deploys the app to GitHub Pages (`.github/workflows/deploy.yml`). The hosted site only serves the app. Your files are read on your own device, after you grant the browser permission.
+
+## Support
+
+MDocs is free and open source. If it saves you time, you can [buy me a coffee ☕](https://buymeacoffee.com/roshanroxx).
