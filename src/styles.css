@@ -538,3 +538,21 @@ kbd {
   position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   color: var(--accent); font-weight: 600; font-size: 13.5px; text-align: center; padding: 20px; pointer-events: none;
 }
+
+/* ============================================================ Word / HTML / CSV / code files */
+.ico-docx { flex-shrink: 0; color: #2b6fd6; }
+.ico-html { flex-shrink: 0; color: #e8792b; }
+.ico-csv { flex-shrink: 0; color: #2f9e5b; }
+.doc.wide-code { --w: 1100px; }
+.banner b { font-weight: 600; }
+
+/* ============================================================ start screen FAQ */
+.faq { max-width: 620px; margin: 40px auto 0; text-align: left; }
+.faq h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-faint); font-weight: 600; margin: 0 0 8px 4px; }
+.faq details { border-top: 1px solid var(--border); }
+.faq details:last-child { border-bottom: 1px solid var(--border); }
+.faq summary { cursor: pointer; padding: 12px 4px; font-weight: 500; list-style: none; display: flex; justify-content: space-between; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: '+'; color: var(--text-faint); font-size: 18px; line-height: 1; }
+.faq details[open] summary::after { content: '−'; }
+.faq details p { margin: 0 4px 14px; color: var(--text-soft); font-size: 14px; line-height: 1.6; }

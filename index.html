@@ -3,11 +3,111 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="/favicon.svg" />
-    <title>MDocs: Markdown docs for your projects</title>
+
+    <!-- Search -->
+    <title>MDocs: Free Notion-style Markdown Editor for Your Local Files</title>
+    <meta name="description" content="Write and organize project documentation in a clean, Notion-style editor that edits real .md files on your own computer. Free, no sign-up, nothing uploaded. Tables, to-dos, code, themes and PDF export." />
+    <meta name="keywords" content="markdown editor, online markdown editor, notion alternative, wysiwyg markdown, project documentation, README editor, local markdown files, docx to markdown, markdown to pdf" />
+    <meta name="author" content="roshanroxx" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://roshanroxx.github.io/mdocs/" />
+
+    <!-- Icons & install -->
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#4f6bed" />
+    <meta name="application-name" content="MDocs" />
+    <meta name="apple-mobile-web-app-title" content="MDocs" />
+
+    <!-- Link previews (WhatsApp, LinkedIn, Slack, X, Facebook…) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="MDocs" />
+    <meta property="og:title" content="MDocs: Free Notion-style Markdown Editor" />
+    <meta property="og:description" content="Edit the .md docs in your projects with a clean, Notion-style editor. Runs in your browser, works on your own files, nothing uploaded." />
+    <meta property="og:url" content="https://roshanroxx.github.io/mdocs/" />
+    <meta property="og:image" content="https://roshanroxx.github.io/mdocs/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="MDocs editor showing a project's docs folder and a formatted Markdown page" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="MDocs: Free Notion-style Markdown Editor" />
+    <meta name="twitter:description" content="Edit the .md docs in your projects with a clean, Notion-style editor. Runs in your browser, nothing uploaded." />
+    <meta name="twitter:image" content="https://roshanroxx.github.io/mdocs/og-image.png" />
+
+    <!-- Structured data for Google -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "MDocs",
+        "url": "https://roshanroxx.github.io/mdocs/",
+        "description": "A free, Notion-style Markdown editor that edits documentation files directly on your own computer, in the browser.",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Windows, macOS, Linux, ChromeOS (Chrome, Edge, Brave or Opera)",
+        "browserRequirements": "Requires a Chromium-based browser with the File System Access API",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "image": "https://roshanroxx.github.io/mdocs/og-image.png",
+        "screenshot": "https://roshanroxx.github.io/mdocs/og-image.png",
+        "featureList": [
+          "Edit Markdown (.md) files and folders on your device",
+          "Notion-style slash commands, tables, to-do lists and code blocks",
+          "Reading mode with outline",
+          "Export to PDF",
+          "Open Word (.docx), HTML and CSV files and convert them to Markdown",
+          "Photo and PDF viewer",
+          "10 themes"
+        ],
+        "sameAs": ["https://github.com/roshanroxx/mdocs"]
+      }
+    </script>
+
+    <style>
+      /* Shown until the app starts (and to crawlers that don't run JavaScript) */
+      .seo { max-width: 720px; margin: 0 auto; padding: 12vh 24px 60px; font: 16px/1.6 'Segoe UI', Inter, system-ui, sans-serif; color: #2b2b2b; text-align: center; }
+      .seo h1 { font-size: 40px; margin: 0 0 8px; letter-spacing: -0.03em; }
+      .seo .tag { font-size: 19px; color: #666; margin: 0 0 28px; }
+      .seo ul, .seo dl { text-align: left; }
+      .seo h2 { font-size: 20px; margin: 36px 0 8px; text-align: left; }
+      .seo dt { font-weight: 600; margin-top: 12px; }
+      .seo dd { margin: 2px 0 0; color: #555; }
+      @media (prefers-color-scheme: dark) { body { background: #1c1d21; } .seo { color: #e4e4e6; } .seo .tag, .seo dd { color: #a0a1a8; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="seo">
+        <h1>MDocs</h1>
+        <p class="tag">A free, Notion-style Markdown editor for the documentation in your projects.</p>
+        <p>
+          Open a folder on your computer and edit its <code>.md</code> files in a clean, distraction-free editor.
+          MDocs runs entirely in your browser: your files stay on your device and nothing is uploaded.
+        </p>
+        <h2>Features</h2>
+        <ul>
+          <li>Edit real Markdown files and folders in place: README, docs/, notes</li>
+          <li>Type “/” for headings, tables, to-do lists, quotes and code blocks with syntax highlighting</li>
+          <li>Smart paste: web pages, Google Docs, spreadsheets and plain text become clean Markdown</li>
+          <li>Open Word (.docx), HTML and CSV files and convert them to Markdown</li>
+          <li>Reading mode with an outline, export to PDF, and 10 themes including dark mode</li>
+          <li>View photos and PDFs, open several project folders side by side</li>
+        </ul>
+        <h2>Frequently asked questions</h2>
+        <dl>
+          <dt>Is MDocs free?</dt>
+          <dd>Yes. MDocs is free and open source, with no account and no ads.</dd>
+          <dt>Are my files uploaded anywhere?</dt>
+          <dd>No. MDocs reads and saves files directly on your computer through your browser, after you grant permission.</dd>
+          <dt>Which browsers are supported?</dt>
+          <dd>Chrome, Edge, Brave, Opera and other Chromium-based browsers on desktop.</dd>
+          <dt>Can I export my docs?</dt>
+          <dd>Yes. Any document can be exported to PDF, and your files are always plain Markdown you can use anywhere.</dd>
+        </dl>
+        <noscript><p><strong>MDocs needs JavaScript to run.</strong></p></noscript>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -8,7 +8,7 @@ export type FileHandle = FileSystemFileHandle
 export interface DocNode {
   kind: 'file' | 'dir'
   name: string
-  path: string // "<workspaceId>/docs/api/auth.md"  first segment identifies the open folder
+  path: string // "<workspaceId>/docs/api/auth.md"; the first segment identifies the open folder
   handle: FileHandle | DirHandle
   children?: DocNode[]
   root?: boolean // a top-level workspace folder
@@ -25,6 +25,17 @@ export const PDF_EXT = /\.pdf$/i
 export type MediaKind = 'image' | 'pdf'
 export const mediaKind = (name: string): MediaKind | null =>
   IMAGE_EXT.test(name) ? 'image' : PDF_EXT.test(name) ? 'pdf' : null
+
+// Other documents: shown read-only and convertible to Markdown
+export const importKind = (name: string): 'docx' | 'html' | 'csv' | null =>
+  /\.docx$/i.test(name) ? 'docx' : /\.html?$/i.test(name) ? 'html' : /\.(csv|tsv)$/i.test(name) ? 'csv' : null
+
+// Text & code files: opened in the plain-text editor (only via "Open files")
+const PLAIN_EXT = /\.(json|jsonc|ya?ml|toml|xml|ini|cfg|conf|env|log|rst|adoc|tex|properties|gitignore|editorconfig|js|mjs|cjs|jsx|ts|tsx|py|rb|php|java|kt|go|rs|c|h|cpp|hpp|cs|swift|sh|bash|zsh|ps1|bat|cmd|sql|css|scss|less|vue|svelte|graphql|proto|dockerfile|makefile)$/i
+export const isPlainText = (name: string) => PLAIN_EXT.test(name) || /^(dockerfile|makefile|license|readme)$/i.test(name)
+
+/** Can MDocs open this file at all? */
+export const canOpen = (name: string) => DOC_EXT.test(name) || !!mediaKind(name) || !!importKind(name) || isPlainText(name)
 
 const IGNORE = new Set([
   'node_modules', '.git', '.svn', '.hg', 'dist', 'build', '.next', '.nuxt', '.cache',
@@ -43,19 +54,8 @@ export const LOOSE = '~files'
 
 /** Pick one or more files from the device. */
 export async function pickFiles(): Promise<FileHandle[]> {
-  return (window as any).showOpenFilePicker({
-    id: 'mdocs-files',
-    multiple: true,
-    types: [{
-      description: 'Docs, photos & PDFs',
-      accept: {
-        'text/markdown': ['.md', '.markdown', '.mdx'],
-        'text/plain': ['.txt'],
-        'image/*': ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.bmp', '.ico'],
-        'application/pdf': ['.pdf'],
-      },
-    }],
-  })
+  // No type filter: every file is visible; unsupported ones are reported after picking.
+  return (window as any).showOpenFilePicker({ id: 'mdocs-files', multiple: true })
 }
 
 /** Ask where to save a new file (used to convert an individually opened .txt). */
@@ -86,7 +86,7 @@ export async function scan(dir: DirHandle, base = '', opts = { media: true }): P
       const children = await scan(entry as DirHandle, path, opts)
       const empty = await isEmptyDir(entry as DirHandle)
       if (children.length || empty) out.push({ kind: 'dir', name: entry.name, path, handle: entry as DirHandle, children })
-    } else if (DOC_EXT.test(entry.name) || (opts.media && mediaKind(entry.name))) {
+    } else if (DOC_EXT.test(entry.name) || importKind(entry.name) || (opts.media && mediaKind(entry.name))) {
       out.push({ kind: 'file', name: entry.name, path, handle: entry as FileHandle })
     }
   }
@@ -169,7 +169,7 @@ async function copyDir(src: DirHandle, dst: DirHandle) {
   }
 }
 
-/** Rename or move a file/folder  also between two different open folders. */
+/** Rename or move a file/folder, also between two different open folders. */
 export async function moveEntry(srcRoot: DirHandle, srcRel: string, node: DocNode, dstDir: DirHandle, newName: string) {
   if (await exists(dstDir, newName)) throw new Error(`"${newName}" already exists`)
   const h = node.handle as any

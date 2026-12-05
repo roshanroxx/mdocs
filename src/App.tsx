@@ -3,7 +3,7 @@ import type { Editor as TEditor } from '@tiptap/react'
 import {
   BookOpen, PenLine, Code2, Palette as PaletteIcon, Search, PanelLeft, FolderOpen, ShieldCheck,
   FileText, Sparkles, Keyboard, FolderTree, Wand2, ListTree, Check, CircleAlert, Loader2, FileType, Plus,
-  History, Folder, X, Lock, Heart, Coffee, FileDown, FileUp,
+  History, Folder, X, Lock, Heart, Coffee, FileDown, FileUp, Eye,
 } from 'lucide-react'
 import { DONATE_URL, REPO_URL } from './config'
 import Editor, { getMarkdown, imageIO, type Heading } from './Editor'
@@ -11,9 +11,10 @@ import Sidebar from './Sidebar'
 import Palette, { type PaletteItem } from './Palette'
 import MediaView, { formatBytes } from './MediaView'
 import { exportToPdf } from './exportPdf'
+import { IMPORT_LABEL, type ImportKind, extractDataImages, importToMarkdown } from './importers'
 import {
   type DirHandle, type DocNode, type FileHandle, baseName, createDir, createFile, ensurePermission, exists,
-  flatten, fsSupported, getDir, idbGet, idbSet, isTxt, joinPath, mediaKind, type MediaKind, LOOSE, pickFiles, pickSaveFile, moveEntry, parentPath, pickDirectory,
+  flatten, fsSupported, getDir, idbGet, idbSet, isTxt, joinPath, mediaKind, type MediaKind, LOOSE, pickFiles, pickSaveFile, importKind, isPlainText, canOpen, moveEntry, parentPath, pickDirectory,
   readFile, removeEntry, scan, writeFile,
 } from './fs'
 import { slugify, splitFrontMatter, txtToMarkdown } from './convert'
@@ -25,6 +26,8 @@ type Status = 'saved' | 'saving' | 'unsaved' | 'error'
 interface OpenDoc {
   path: string; handle: FileHandle; fm: string; txt: boolean; lastModified: number
   media?: MediaKind; url?: string; size?: number // photos & PDFs: view only
+  imported?: ImportKind // Word / HTML / CSV: shown read-only as Markdown, convertible
+  plain?: boolean // code & other text files: plain editor, no "convert" banner
 }
 interface Workspace { id: string; handle: DirHandle; granted: boolean }
 /** A file opened on its own (not through a folder). */
@@ -144,7 +147,9 @@ export default function App() {
   async function addFiles(handles: FileHandle[]) {
     const added: string[] = []
     let list = looseRef.current
-    for (const h of handles) {
+    const skipped = handles.filter((h) => !canOpen(h.name)).map((h) => h.name)
+    if (skipped.length) notify(`Can't open ${skipped.join(', ')}: this file type isn't supported yet`)
+    for (const h of handles.filter((x) => canOpen(x.name))) {
       let existing: LooseFile | undefined
       for (const f of list) if (await sameEntry(f.handle as any, h as any)) existing = f
       if (existing) { added.push(existing.id); continue }
@@ -190,8 +195,7 @@ export default function App() {
     const files: FileHandle[] = []
     for (const h of handles) {
       if (h.kind === 'directory') await addWorkspace(h as DirHandle)
-      else if (/\.(md|markdown|mdx|txt)$/i.test(h.name) || mediaKind(h.name)) files.push(h as FileHandle)
-      else notify(`Can't open "${h.name}"  only Markdown, text, photos and PDFs`)
+      else files.push(h as FileHandle) // addFiles reports unsupported types
     }
     if (files.length) await addFiles(files)
   }
@@ -220,7 +224,7 @@ export default function App() {
         return notify(`"${h.name}" is already open`)
       }
     }
-    if (!(await ensurePermission(h, true))) return notify('Permission denied  MDocs needs read & write access to edit files.')
+    if (!(await ensurePermission(h, true))) return notify('Permission denied. MDocs needs read & write access to edit files.')
     const ws: Workspace = { id: newId(), handle: h, granted: true }
     setWs([...wsRef.current, ws])
     await addRecent(h)
@@ -282,6 +286,10 @@ export default function App() {
         if (node) openNode(node)
       } finally {
         setReady(true)
+        // Installed as an app: files opened with "Open with MDocs" from the computer
+        ;(window as any).launchQueue?.setConsumer((params: { files?: FileHandle[] }) => {
+          if (params.files?.length) addFiles(params.files)
+        })
       }
     })()
   }, [])
@@ -308,7 +316,7 @@ export default function App() {
   const save = useCallback(async () => {
     const d = docRef.current
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null }
-    if (!d || d.media) return
+    if (!d || d.media || d.imported) return
     setStatus('saving')
     try {
       const text = d.txt ? body.current : d.fm + body.current.trimEnd() + '\n'
@@ -343,7 +351,7 @@ export default function App() {
   useEffect(() => {
     const check = async () => {
       const d = docRef.current
-      if (!d || d.media || saveTimer.current) return
+      if (!d || d.media || d.imported || saveTimer.current) return
       try {
         const { text, lastModified } = await readFile(d.handle)
         if (lastModified > d.lastModified + 5) {
@@ -352,7 +360,7 @@ export default function App() {
           d.fm = fm
           body.current = b
           setDocKey((k) => k + 1)
-          notify('Reloaded  the file was changed on disk')
+          notify('Reloaded: the file was changed on disk')
         }
       } catch { /* file removed */ }
     }
@@ -372,17 +380,24 @@ export default function App() {
     try {
       const fh = node.handle as FileHandle
       const media = mediaKind(node.name)
+      const imported = importKind(node.name)
       let b = ''
-      if (media) {
-        // Photos & PDFs: view only  never read as text, never saved.
+      if (imported) {
+        // Word / HTML / CSV: convert to Markdown in memory and show it read-only
+        const file = await fh.getFile()
+        b = await importToMarkdown(file, imported)
+        setDoc({ path: node.path, handle: fh, fm: '', txt: false, lastModified: file.lastModified, imported, size: file.size })
+      } else if (media) {
+        // Photos & PDFs: view only, never read as text, never saved.
         const file = await fh.getFile()
         setDoc({ path: node.path, handle: fh, fm: '', txt: false, lastModified: file.lastModified, media, url: URL.createObjectURL(file), size: file.size })
       } else {
         const { text, lastModified } = await readFile(fh)
-        const txt = isTxt(node.name)
+        const plain = isPlainText(node.name)
+        const txt = plain || isTxt(node.name)
         const split = txt ? { fm: '', body: text } : splitFrontMatter(text)
         b = split.body
-        setDoc({ path: node.path, handle: fh, fm: split.fm, txt, lastModified })
+        setDoc({ path: node.path, handle: fh, fm: split.fm, txt, plain, lastModified })
       }
       body.current = b
       setDocKey((k) => k + 1)
@@ -411,7 +426,7 @@ export default function App() {
   async function openPath(path: string, t = tree) {
     const node = flatten(t).find((n) => n.path === path)
     if (node) return openNode(node)
-    // Not in the scanned tree (e.g. inside an ignored folder)  try directly.
+    // Not in the scanned tree (e.g. inside an ignored folder), so try directly.
     try {
       const { root, rel } = loc(path)
       const fh = await (await getDir(root, parentPath(rel))).getFileHandle(baseName(rel))
@@ -539,16 +554,20 @@ export default function App() {
     await refresh()
   }
 
+  /** Convert the open .txt / Word / HTML / CSV file into a new .md next to it (original is kept). */
   async function convertTxt() {
     if (!doc) return
     await flush()
+    const markdown = doc.imported ? body.current : txtToMarkdown(body.current)
+    const mdName = (n: string, i = 1) => n.replace(/\.[^.]+$/, '') + (i > 1 ? `-${i}` : '') + '.md'
+    const what = doc.imported ? IMPORT_LABEL[doc.imported] : '.txt file'
     if (isLoose(doc.path)) {
       try {
-        const fh = await pickSaveFile(doc.handle.name.replace(/\.txt$/i, '.md'))
-        await writeFile(fh, txtToMarkdown(body.current))
+        const fh = await pickSaveFile(mdName(doc.handle.name))
+        await writeFile(fh, markdown) // images stay embedded: no folder access here
         await addFiles([fh])
         setMode('edit')
-        notify(`Converted to ${fh.name}  the original .txt was kept`)
+        notify(`Converted to ${fh.name}. The original ${what} was kept.`)
       } catch (e: any) {
         if (e?.name !== 'AbortError') notify(e.message)
       }
@@ -556,13 +575,19 @@ export default function App() {
     }
     const { root, rel } = loc(doc.path)
     const dir = await getDir(root, parentPath(rel))
-    let name = baseName(doc.path).replace(/\.txt$/i, '.md'), i = 2
-    while (await exists(dir, name)) name = baseName(doc.path).replace(/\.txt$/i, `-${i++}.md`)
-    await createFile(root, parentPath(rel), name, txtToMarkdown(body.current))
+    let i = 1, name = mdName(doc.handle.name)
+    while (await exists(dir, name)) name = mdName(doc.handle.name, ++i)
+    // Images embedded in Word files are saved as separate files in assets/
+    const { md, images } = extractDataImages(markdown, slugify(name.replace(/\.md$/, '')) || 'image')
+    if (images.length) {
+      const assets = await getDir(root, joinPath(parentPath(rel), 'assets'), true)
+      for (const img of images) await writeFile(await assets.getFileHandle(img.name, { create: true }), img.blob as any)
+    }
+    await createFile(root, parentPath(rel), name, md)
     const t = await refresh()
     setMode('edit')
     await openPath(joinPath(parentPath(doc.path), name), t)
-    notify(`Converted to ${name}  the original .txt was kept`)
+    notify(`Converted to ${name}${images.length ? ` (${images.length} image${images.length > 1 ? 's' : ''} saved to assets/)` : ''}. The original ${what} was kept.`)
   }
 
   async function createStarter() {
@@ -580,7 +605,7 @@ export default function App() {
   }
 
   // ---------------------------------------------------------------- modes
-  // Reading mode hides the sidebar temporarily  never changes the saved setting.
+  // Reading mode hides the sidebar temporarily and never changes the saved setting.
   const [readSidebar, setReadSidebar] = useState(false)
   const sidebarVisible = mode === 'read' ? readSidebar : settings.sidebar
   const toggleSidebar = () => (mode === 'read' ? setReadSidebar(!readSidebar) : set({ sidebar: !settings.sidebar }))
@@ -592,19 +617,20 @@ export default function App() {
     setMode(m)
   }
 
-  const isMd = !!doc && !doc.txt && !doc.media
+  const isMd = !!doc && !doc.txt && !doc.media && !doc.imported
+  const isImported = !!doc?.imported
 
   async function exportPdf() {
-    if (!isMd || !doc) return
+    if (!(isMd || isImported) || !doc) return
     await flush()
     if (mode === 'source') {
-      // the rich view isn't mounted in raw-markdown mode  switch, then export
+      // the rich view isn't mounted in raw-markdown mode, so switch, then export
       switchMode('edit')
       return void setTimeout(exportPdf, 350)
     }
     const el = editorRef.current?.view.dom as HTMLElement | undefined
     if (!el) return
-    const title = doc.handle.name.replace(/\.(md|markdown|mdx)$/i, '')
+    const title = doc.handle.name.replace(/\.[^.]+$/, '')
     notify('Choose “Save as PDF” as the printer')
     await exportToPdf(el, title, `font-${settings.font}`)
   }
@@ -661,7 +687,9 @@ export default function App() {
         cmd('source', mode === 'source' ? 'Back to rich editor' : 'Edit raw markdown', () => switchMode(mode === 'source' ? 'edit' : 'source'), `${MOD}+/`),
         cmd('pdf', 'Export to PDF', exportPdf, `${MOD}+Shift+E`),
       ] : []),
-      ...(doc?.txt ? [cmd('convert', 'Convert this .txt to Markdown', convertTxt)] : []),
+      ...(doc?.txt && !doc.plain ? [cmd('convert', 'Convert this .txt to Markdown', convertTxt)] : []),
+      ...(doc?.imported ? [cmd('convert', `Convert this ${IMPORT_LABEL[doc.imported].toLowerCase()} to Markdown`, convertTxt)] : []),
+      ...(isImported ? [cmd('pdf', 'Export to PDF', exportPdf)] : []),
       cmd('sidebar', 'Toggle sidebar', () => toggleSidebar(), `${MOD}+\\`),
       cmd('toc', 'Toggle outline', () => set({ toc: !settings.toc })),
       cmd('folder', 'Add folder to workspace…', openFolder),
@@ -683,7 +711,7 @@ export default function App() {
   if (!ready) return null
   if (!workspaces.length && !loose.length) return <Welcome onOpenFiles={openFiles} onOpen={openFolder} recent={recent} onOpenRecent={addWorkspace} onForget={forgetRecent} toast={toast} />
 
-  const showToc = settings.toc && headings.length >= 2 && isMd && mode !== 'source'
+  const showToc = settings.toc && headings.length >= 2 && ((isMd && mode !== 'source') || isImported)
   const siblings = doc?.media === 'image'
     ? flatten(tree).filter((n) => n.kind === 'file' && parentPath(n.path) === parentPath(doc.path) && mediaKind(n.name) === 'image')
     : []
@@ -728,7 +756,7 @@ export default function App() {
               </span>
             ))}
           </div>
-          {doc && !doc.media && <SaveBadge status={status} />}
+          {doc && !doc.media && !doc.imported && <SaveBadge status={status} />}
           <div className="grow" />
           {isMd && (
             <div className="segmented" role="tablist">
@@ -737,11 +765,11 @@ export default function App() {
               <button className={mode === 'source' ? 'on' : ''} onClick={() => switchMode('source')} title={`Raw markdown (${MOD}+/)`}><Code2 size={15} /> Markdown</button>
             </div>
           )}
-          {isMd && (
+          {(isMd || isImported) && (
             <button className="icon-btn" title={`Export to PDF (${MOD}+Shift+E)`} onClick={exportPdf}><FileDown size={17} /></button>
           )}
           {DONATE_URL && (
-            <a className="coffee-btn" href={DONATE_URL} target="_blank" rel="noopener noreferrer" title="MDocs is free  support its development" onClick={() => markNudge('donated')}>
+            <a className="coffee-btn" href={DONATE_URL} target="_blank" rel="noopener noreferrer" title="MDocs is free. Support its development" onClick={() => markNudge('donated')}>
               <Coffee size={15} /><span>Support</span>
             </a>
           )}
@@ -767,7 +795,13 @@ export default function App() {
           <div className="scroll" ref={scrollRef} hidden={!!doc?.media}>
             {!doc && <Empty locked={tree.some((n) => n.locked)} hasDocs={flatten(tree).some((n) => n.kind === 'file')} onNew={quickNewDoc} onStarter={createStarter} onSearch={() => setPaletteOpen(true)} />}
 
-            {doc?.txt && (
+            {doc?.plain && (
+              <div className="doc wide-code">
+                <textarea key={docKey} className="source" defaultValue={body.current} spellCheck={false} onChange={(e) => onChange(e.target.value)} />
+              </div>
+            )}
+
+            {doc?.txt && !doc.plain && (
               <div className="doc">
                 <div className="banner">
                   <FileType size={18} />
@@ -790,6 +824,25 @@ export default function App() {
                     doc.fm = fm
                     onChange(b)
                   }}
+                />
+              </div>
+            )}
+
+            {isImported && doc?.imported && (
+              <div className="doc">
+                <div className="banner">
+                  <Eye size={18} />
+                  <span><b>{IMPORT_LABEL[doc.imported]}</b> · view only. Convert it to Markdown to edit it here (the original stays unchanged).</span>
+                  <button className="btn primary" onClick={convertTxt}><Wand2 size={15} /> Convert to .md</button>
+                </div>
+                <Editor
+                  key={docKey}
+                  markdown={body.current}
+                  readOnly
+                  onChange={() => {}}
+                  onLinkClick={onLinkClick}
+                  onHeadings={setHeadings}
+                  onReady={(e) => { editorRef.current = e; if (e) setWords(countWords(e.getText())) }}
                 />
               </div>
             )}
@@ -829,7 +882,7 @@ export default function App() {
             {doc.media === 'image' && siblings.length > 1 && <span className="hint">Use <kbd>←</kbd> <kbd>→</kbd> to browse images in this folder</span>}
             {isMd && mode === 'edit' && <span className="hint">Type <kbd>/</kbd> for blocks · {MOD}+click a link to open it</span>}
             <div className="grow" />
-            <span>{doc.media === 'image' ? `Image · ${formatBytes(doc.size ?? 0)}` : doc.media === 'pdf' ? `PDF · ${formatBytes(doc.size ?? 0)}` : doc.txt ? 'Plain text' : 'Markdown'}</span>
+            <span>{doc.media === 'image' ? `Image · ${formatBytes(doc.size ?? 0)}` : doc.media === 'pdf' ? `PDF · ${formatBytes(doc.size ?? 0)}` : doc.imported ? `${IMPORT_LABEL[doc.imported]} · view only` : doc.plain ? 'Text file' : doc.txt ? 'Plain text' : 'Markdown'}</span>
           </footer>
         )}
       </main>
@@ -984,6 +1037,14 @@ function Welcome({ onOpen, onOpenFiles, recent, onOpenRecent, onForget, toast }:
           <div><BookOpen size={18} /><b>Reading mode</b><span>Distraction-free with outline</span></div>
           <div><PaletteIcon size={18} /><b>Themes</b><span>Light, dark, sepia & more</span></div>
         </div>
+        <section className="faq" aria-labelledby="faq-title">
+          <h2 id="faq-title">Questions</h2>
+          <details><summary>Is MDocs free?</summary><p>Yes. It's free and open source, with no account and no ads.</p></details>
+          <details><summary>Are my files uploaded anywhere?</summary><p>No. MDocs reads and saves files directly on your computer, after your browser asks for permission. Nothing leaves your device.</p></details>
+          <details><summary>Which browsers work?</summary><p>Chrome, Edge, Brave, Opera and other Chromium-based browsers on desktop.</p></details>
+          <details><summary>What files can it open?</summary><p>Markdown and text files to edit; Word (.docx), HTML and CSV files to view and convert to Markdown; photos and PDFs to view.</p></details>
+          <details><summary>Can I export to PDF?</summary><p>Yes. Open a doc and use the export button (or Ctrl+Shift+E), then choose “Save as PDF”.</p></details>
+        </section>
         <p className="welcome-foot">
           Free and open source · <a href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
           {DONATE_URL && (

@@ -134,7 +134,7 @@ export default function Editor({ markdown, readOnly, onChange, onLinkClick, onHe
       TableKit.configure({ table: { resizable: true } }),
       TaskList,
       TaskItem.configure({ nested: true }),
-      LocalImage,
+      LocalImage.configure({ allowBase64: true }), // images embedded in Word files arrive as data: URLs
       StrictLinkify,
       Placeholder.configure({
         placeholder: ({ node }) =>

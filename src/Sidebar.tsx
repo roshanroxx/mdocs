@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ChevronRight, FileText, FilePlus2, Folder, FolderOpen, FolderPlus, RefreshCw, MoreHorizontal,
-  Pencil, Trash2, Search, FileType, ChevronsDownUp, FolderInput, X, Lock, FolderX, Heart, Image as ImageIcon, FileUp,
+  Pencil, Trash2, Search, FileType, ChevronsDownUp, FolderInput, X, Lock, FolderX, Heart, Image as ImageIcon, FileUp, FileCode2, FileSpreadsheet,
 } from 'lucide-react'
 import { DONATE_URL } from './config'
-import { type DocNode, isTxt, mediaKind, parentPath } from './fs'
+import { type DocNode, isTxt, mediaKind, importKind, isPlainText, parentPath } from './fs'
 
 interface Props {
   tree: DocNode[]
@@ -83,7 +83,7 @@ export default function Sidebar(p: Props) {
     },
     onDragLeave: () => setDropTarget((t) => (t === dirPath ? null : t)),
     onDrop: (e: React.DragEvent) => {
-      if (!dragNode.current) return // a drop from the desktop  handled by the sidebar
+      if (!dragNode.current) return // a drop from the desktop, handled by the sidebar
       e.preventDefault()
       e.stopPropagation()
       setDropTarget(null)
@@ -141,7 +141,7 @@ export default function Sidebar(p: Props) {
               </div>
               {isOpen && !n.locked && renderNodes(n.children ?? [], depth, n.path)}
               {isOpen && !n.locked && !n.children?.length && !(pending?.type === 'create' && pending.dirPath === n.path) && (
-                <div className="tree-empty small">No docs yet  <button className="link" onClick={() => startCreate('file', n.path)}>create one</button></div>
+                <div className="tree-empty small">No docs yet: <button className="link" onClick={() => startCreate('file', n.path)}>create one</button></div>
               )}
             </div>
           )
@@ -167,7 +167,11 @@ export default function Sidebar(p: Props) {
                 ) : (
                   <>
                     <span className="chev-space" />
-                    {mediaKind(n.name) === 'image' ? <ImageIcon size={15} className="ico-img" />
+                    {importKind(n.name) === 'docx' ? <FileText size={15} className="ico-docx" />
+                      : importKind(n.name) === 'html' ? <FileCode2 size={15} className="ico-html" />
+                      : importKind(n.name) === 'csv' ? <FileSpreadsheet size={15} className="ico-csv" />
+                      : isPlainText(n.name) ? <FileCode2 size={15} className="ico-file" />
+                      : mediaKind(n.name) === 'image' ? <ImageIcon size={15} className="ico-img" />
                       : mediaKind(n.name) === 'pdf' ? <FileText size={15} className="ico-pdf" />
                       : isTxt(n.name) ? <FileType size={15} className="ico-txt" /> : <FileText size={15} className="ico-file" />}
                   </>
