@@ -38,7 +38,7 @@ const LocalImage = Image.extend({
   },
 })
 
-/** Only linkify text that has http(s):// or www. — "guide.md" is also a valid .md (Moldova) domain. */
+/** Only linkify text that has http(s):// or www. ("guide.md" is also a valid .md (Moldova) domain.) */
 const StrictLinkify = Extension.create({
   name: 'strictLinkify',
   addStorage() {
@@ -126,7 +126,7 @@ export default function Editor({ markdown, readOnly, onChange, onLinkClick, onHe
           openOnClick: false,
           autolink: true,
           linkOnPaste: true,
-          // Only real web addresses — not file names like "guide.md" (.md is also a country domain).
+          // Only real web addresses, not file names like "guide.md" (.md is also a country domain).
           shouldAutoLink: (url) => /^(https?:\/\/|www\.)/i.test(url),
         },
       }),
@@ -143,7 +143,7 @@ export default function Editor({ markdown, readOnly, onChange, onLinkClick, onHe
       Markdown.configure({
         html: true,
         tightLists: true,
-        linkify: true, // bare URLs become links — but see StrictLinkify (no "README.md" links)
+        linkify: true, // bare URLs become links, but see StrictLinkify (no "README.md" links)
         breaks: false,
         transformPastedText: true,
         transformCopiedText: true,
@@ -217,7 +217,7 @@ export default function Editor({ markdown, readOnly, onChange, onLinkClick, onHe
   }, [editor])
 
   useEffect(() => {
-    // `false` = don't emit an "update" event — otherwise merely opening a doc would re-save it.
+    // `false` = don't emit an "update" event, otherwise merely opening a doc would re-save it.
     if (editor && editor.isEditable === readOnly) editor.setEditable(!readOnly, false)
     if (readOnly) setSlash(null)
   }, [readOnly, editor])

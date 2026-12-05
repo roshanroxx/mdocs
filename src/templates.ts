@@ -81,7 +81,7 @@ What becomes easier or harder because of this change?
 `
   },
   get changelog() {
-    return `## [Unreleased] — ${today()}
+    return `## [Unreleased] - ${today()}
 
 ### Added
 
@@ -97,7 +97,7 @@ What becomes easier or harder because of this change?
 `
   },
   get meeting() {
-    return `# Meeting notes — ${today()}
+    return `# Meeting notes: ${today()}
 
 **Attendees:**
 
@@ -111,7 +111,7 @@ What becomes easier or harder because of this change?
 
 ## Action items
 
-- [ ] Owner — task
+- [ ] Owner: task
 `
   },
 }
