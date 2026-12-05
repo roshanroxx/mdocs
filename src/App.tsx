@@ -3,7 +3,7 @@ import type { Editor as TEditor } from '@tiptap/react'
 import {
   BookOpen, PenLine, Code2, Palette as PaletteIcon, Search, PanelLeft, FolderOpen, ShieldCheck,
   FileText, Sparkles, Keyboard, FolderTree, Wand2, ListTree, Check, CircleAlert, Loader2, FileType, Plus,
-  History, Folder, X, Lock, Heart,
+  History, Folder, X, Lock, Heart, Coffee,
 } from 'lucide-react'
 import { DONATE_URL, REPO_URL } from './config'
 import Editor, { getMarkdown, imageIO, type Heading } from './Editor'
@@ -49,6 +49,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
   const [words, setWords] = useState(0)
   const [progress, setProgress] = useState(0)
+  const [nudge, setNudge] = useState(false)
 
   const body = useRef('') // latest markdown body (without front matter)
   const docRef = useRef<OpenDoc | null>(null)
@@ -222,6 +223,7 @@ export default function App() {
     try {
       const text = d.txt ? body.current : d.fm + body.current.trimEnd() + '\n'
       d.lastModified = await writeFile(d.handle, text)
+      trackUsage('save')
       setStatus('saved')
     } catch (e: any) {
       setStatus('error')
@@ -285,6 +287,7 @@ export default function App() {
       setWords(countWords(b))
       scrollRef.current?.scrollTo(0, 0)
       localStorage.setItem('mdocs.lastDoc', node.path)
+      if (shouldNudge()) setNudge(true)
       try { const { ws, rel } = loc(node.path); localStorage.setItem(`mdocs.last.${ws.handle.name}`, rel) } catch {}
       // reveal in tree
       setExpanded((s) => {
@@ -583,6 +586,11 @@ export default function App() {
               <button className={mode === 'source' ? 'on' : ''} onClick={() => switchMode('source')} title={`Raw markdown (${MOD}+/)`}><Code2 size={15} /> Markdown</button>
             </div>
           )}
+          {DONATE_URL && (
+            <a className="coffee-btn" href={DONATE_URL} target="_blank" rel="noopener noreferrer" title="MDocs is free — support its development" onClick={() => markNudge('donated')}>
+              <Coffee size={15} /><span>Support</span>
+            </a>
+          )}
           <button className="icon-btn" title={`Search & commands (${MOD}+K)`} onClick={() => setPaletteOpen(true)}><Search size={17} /></button>
           <div className="settings-anchor">
             <button className="icon-btn" title="Appearance" onClick={() => setSettingsOpen((o) => !o)}><PaletteIcon size={17} /></button>
@@ -662,6 +670,54 @@ export default function App() {
 
       {paletteOpen && <Palette items={paletteItems} onClose={() => setPaletteOpen(false)} />}
       {toast && <div className="toast">{toast}</div>}
+      {nudge && DONATE_URL && <SupportNudge onClose={() => setNudge(false)} />}
+    </div>
+  )
+}
+
+// ================================================================== support nudge
+// Asks once, after real use (3+ different days and 20+ saves), at most every 3 weeks.
+interface Usage { days: string[]; saves: number; last: number; stop: boolean }
+const USAGE_KEY = 'mdocs.usage'
+const readUsage = (): Usage => {
+  try { return { days: [], saves: 0, last: 0, stop: false, ...JSON.parse(localStorage.getItem(USAGE_KEY) ?? '{}') } }
+  catch { return { days: [], saves: 0, last: 0, stop: false } }
+}
+const writeUsage = (u: Usage) => localStorage.setItem(USAGE_KEY, JSON.stringify(u))
+function trackUsage(kind: 'save') {
+  const u = readUsage()
+  const today = new Date().toISOString().slice(0, 10)
+  if (!u.days.includes(today)) u.days = [...u.days, today].slice(-30)
+  if (kind === 'save') u.saves++
+  writeUsage(u)
+}
+function shouldNudge() {
+  const u = readUsage()
+  return !u.stop && u.days.length >= 3 && u.saves >= 20 && Date.now() - u.last > 21 * 864e5
+}
+function markNudge(action: 'later' | 'never' | 'donated') {
+  const u = readUsage()
+  u.last = Date.now()
+  if (action !== 'later') u.stop = true
+  writeUsage(u)
+}
+
+function SupportNudge({ onClose }: { onClose: () => void }) {
+  useEffect(() => { markNudge('later') }, []) // counts as shown even if ignored
+  const close = (a: 'later' | 'never' | 'donated') => { markNudge(a); onClose() }
+  return (
+    <div className="nudge" role="dialog" aria-label="Support MDocs">
+      <button className="nudge-x" title="Close" onClick={() => close('later')}><X size={15} /></button>
+      <div className="nudge-icon"><Coffee size={20} /></div>
+      <b>Enjoying MDocs?</b>
+      <p>It's free, has no ads, and is built by one person. If it saves you time, a coffee keeps it going.</p>
+      <div className="nudge-actions">
+        <a className="btn primary" href={DONATE_URL} target="_blank" rel="noopener noreferrer" onClick={() => close('donated')}>
+          <Coffee size={15} /> Buy me a coffee
+        </a>
+        <button className="btn" onClick={() => close('later')}>Maybe later</button>
+      </div>
+      <button className="nudge-never" onClick={() => close('never')}>Don't show this again</button>
     </div>
   )
 }

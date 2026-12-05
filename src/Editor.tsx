@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useEditor, EditorContent, type Editor as TEditor } from '@tiptap/react'
+import { useEditor, EditorContent, Extension, type Editor as TEditor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
 import StarterKit from '@tiptap/starter-kit'
 import { TableKit } from '@tiptap/extension-table'
@@ -35,6 +35,14 @@ const LocalImage = Image.extend({
       imageIO.resolve(node.attrs.src ?? '').then((u) => (img.src = u))
       return { dom: img }
     }
+  },
+})
+
+/** Only linkify text that has http(s):// or www. — "guide.md" is also a valid .md (Moldova) domain. */
+const StrictLinkify = Extension.create({
+  name: 'strictLinkify',
+  addStorage() {
+    return { markdown: { parse: { setup: (md: any) => md.linkify.set({ fuzzyLink: false }) } } }
   },
 })
 
@@ -114,13 +122,20 @@ export default function Editor({ markdown, readOnly, onChange, onLinkClick, onHe
     extensions: [
       StarterKit.configure({
         codeBlock: false,
-        link: { openOnClick: false, autolink: true, linkOnPaste: true },
+        link: {
+          openOnClick: false,
+          autolink: true,
+          linkOnPaste: true,
+          // Only real web addresses — not file names like "guide.md" (.md is also a country domain).
+          shouldAutoLink: (url) => /^(https?:\/\/|www\.)/i.test(url),
+        },
       }),
       CodeBlockLowlight.configure({ lowlight, defaultLanguage: null }),
       TableKit.configure({ table: { resizable: true } }),
       TaskList,
       TaskItem.configure({ nested: true }),
       LocalImage,
+      StrictLinkify,
       Placeholder.configure({
         placeholder: ({ node }) =>
           node.type.name === 'heading' ? `Heading ${node.attrs.level}` : "Write, paste anything, or type '/' for commands…",
@@ -128,7 +143,7 @@ export default function Editor({ markdown, readOnly, onChange, onLinkClick, onHe
       Markdown.configure({
         html: true,
         tightLists: true,
-        linkify: true,
+        linkify: true, // bare URLs become links — but see StrictLinkify (no "README.md" links)
         breaks: false,
         transformPastedText: true,
         transformCopiedText: true,
@@ -202,7 +217,8 @@ export default function Editor({ markdown, readOnly, onChange, onLinkClick, onHe
   }, [editor])
 
   useEffect(() => {
-    editor?.setEditable(!readOnly)
+    // `false` = don't emit an "update" event — otherwise merely opening a doc would re-save it.
+    if (editor && editor.isEditable === readOnly) editor.setEditable(!readOnly, false)
     if (readOnly) setSlash(null)
   }, [readOnly, editor])
 
