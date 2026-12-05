@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ChevronRight, FileText, FilePlus2, Folder, FolderOpen, FolderPlus, RefreshCw, MoreHorizontal,
-  Pencil, Trash2, Search, FileType, ChevronsDownUp, FolderInput, X, Lock, FolderX, Heart, Image as ImageIcon,
+  Pencil, Trash2, Search, FileType, ChevronsDownUp, FolderInput, X, Lock, FolderX, Heart, Image as ImageIcon, FileUp,
 } from 'lucide-react'
 import { DONATE_URL } from './config'
 import { type DocNode, isTxt, mediaKind, parentPath } from './fs'
@@ -22,6 +22,10 @@ interface Props {
   onCloseFolder: (id: string) => void
   onCloseAll: () => void
   onGrant: (id: string) => void
+  onOpenFiles: () => void
+  onCloseFile: (path: string) => void
+  onCloseAllFiles: () => void
+  onDropHandles: (handles: FileSystemHandle[]) => void
 }
 
 type Pending = { type: 'create'; kind: 'file' | 'dir'; dirPath: string } | { type: 'rename'; node: DocNode } | null
@@ -31,6 +35,7 @@ export default function Sidebar(p: Props) {
   const [menu, setMenu] = useState<{ node: DocNode | null; x: number; y: number } | null>(null)
   const [filter, setFilter] = useState('')
   const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const [extDrop, setExtDrop] = useState(false)
   const dragNode = useRef<DocNode | null>(null)
 
   useEffect(() => {
@@ -78,10 +83,11 @@ export default function Sidebar(p: Props) {
     },
     onDragLeave: () => setDropTarget((t) => (t === dirPath ? null : t)),
     onDrop: (e: React.DragEvent) => {
+      if (!dragNode.current) return // a drop from the desktop  handled by the sidebar
       e.preventDefault()
       e.stopPropagation()
       setDropTarget(null)
-      if (dragNode.current) p.onMove(dragNode.current, dirPath)
+      p.onMove(dragNode.current, dirPath)
       dragNode.current = null
     },
   })
@@ -93,6 +99,24 @@ export default function Sidebar(p: Props) {
         {creatingHere && pending.kind === 'dir' && renderInput(depth, 'dir', '', (v) => p.onCreate(dirPath, 'dir', v))}
         {nodes.filter(matches).map((n) => {
           const isOpen = n.kind === 'dir' && (p.expanded.has(n.path) || !!q)
+          if (n.root && n.loose) return (
+            <div key={n.path} className="ws-block">
+              <div
+                className="tree-row ws-root"
+                onClick={() => toggle(n.path)}
+                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setMenu({ node: n, x: e.clientX, y: e.clientY }) }}
+                title="Files opened on their own"
+              >
+                <ChevronRight size={14} className={`chev${isOpen ? ' open' : ''}`} />
+                <span className="tree-name">{n.name}</span>
+                <span className="row-actions">
+                  <button title="Open more files" onClick={(e) => { e.stopPropagation(); p.onOpenFiles() }}><FileUp size={14} /></button>
+                  <button title="Close all open files (they stay on disk)" onClick={(e) => { e.stopPropagation(); p.onCloseAllFiles() }}><X size={14} /></button>
+                </span>
+              </div>
+              {isOpen && renderNodes(n.children ?? [], depth, n.path)}
+            </div>
+          )
           if (n.root) return (
             <div key={n.path} className="ws-block">
               <div
@@ -117,7 +141,7 @@ export default function Sidebar(p: Props) {
               </div>
               {isOpen && !n.locked && renderNodes(n.children ?? [], depth, n.path)}
               {isOpen && !n.locked && !n.children?.length && !(pending?.type === 'create' && pending.dirPath === n.path) && (
-                <div className="tree-empty small">No docs yet — <button className="link" onClick={() => startCreate('file', n.path)}>create one</button></div>
+                <div className="tree-empty small">No docs yet  <button className="link" onClick={() => startCreate('file', n.path)}>create one</button></div>
               )}
             </div>
           )
@@ -128,7 +152,7 @@ export default function Sidebar(p: Props) {
               <div
                 className={`tree-row${n.path === p.openPath ? ' selected' : ''}${dropTarget === n.path ? ' drop' : ''}${selDir === n.path ? ' dir-selected' : ''}`}
                 style={{ paddingLeft: 8 + depth * 14 }}
-                draggable
+                draggable={!n.loose}
                 onDragStart={() => (dragNode.current = n)}
                 {...(n.kind === 'dir' ? drop(n.path) : {})}
                 onClick={() => { if (n.kind === 'dir') { toggle(n.path); setSelDir(n.path) } else p.onOpen(n) }}
@@ -149,11 +173,14 @@ export default function Sidebar(p: Props) {
                   </>
                 )}
                 <span className="tree-name">{n.kind === 'file' ? n.name.replace(/\.(md|markdown)$/i, '') : n.name}</span>
+                {n.loose && n.locked && <span className="ws-grant">Allow</span>}
                 <span className="row-actions">
                   {n.kind === 'dir' && (
                     <button title="New doc in folder" onClick={(e) => { e.stopPropagation(); startCreate('file', n.path) }}><FilePlus2 size={14} /></button>
                   )}
-                  <button title="More" onClick={(e) => { e.stopPropagation(); setMenu({ node: n, x: e.clientX, y: e.clientY }) }}><MoreHorizontal size={14} /></button>
+                  {n.loose
+                    ? <button title="Close (file stays on disk)" onClick={(e) => { e.stopPropagation(); p.onCloseFile(n.path) }}><X size={14} /></button>
+                    : <button title="More" onClick={(e) => { e.stopPropagation(); setMenu({ node: n, x: e.clientX, y: e.clientY }) }}><MoreHorizontal size={14} /></button>}
                 </span>
               </div>
               {isOpen && renderNodes(n.children ?? [], depth + 1, n.path)}
@@ -166,13 +193,35 @@ export default function Sidebar(p: Props) {
   }
 
   return (
-    <aside className="sidebar">
+    <aside
+      className={`sidebar${extDrop ? ' ext-drop' : ''}`}
+      onDragOver={(e) => {
+        if (dragNode.current || !e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        setExtDrop(true)
+      }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setExtDrop(false) }}
+      onDrop={(e) => {
+        if (dragNode.current) return
+        e.preventDefault()
+        setExtDrop(false)
+        // handles must be requested synchronously, before any await
+        const pending = [...e.dataTransfer.items]
+          .filter((i) => i.kind === 'file')
+          .map((i) => (i as any).getAsFileSystemHandle?.() as Promise<FileSystemHandle | null> | undefined)
+          .filter(Boolean) as Promise<FileSystemHandle | null>[]
+        Promise.all(pending).then((hs) => p.onDropHandles(hs.filter(Boolean) as FileSystemHandle[]))
+      }}
+    >
+      {extDrop && <div className="drop-hint"><FileUp size={22} />Drop files or folders to open them</div>}
       <div className="side-head">
         <span className="side-title">Folders</span>
         <div className="side-actions">
           <button title={`New file${targetName ? ` in ${targetName}` : ''}`} disabled={!target} onClick={() => startCreate('file', target)}><FilePlus2 size={16} /></button>
           <button title={`New folder${targetName ? ` in ${targetName}` : ''}`} disabled={!target} onClick={() => startCreate('dir', target)}><FolderPlus size={16} /></button>
           <button title="Add a folder from your computer" onClick={p.onAddFolder}><FolderInput size={16} /></button>
+          <button title="Open file(s) from your computer" onClick={p.onOpenFiles}><FileUp size={16} /></button>
           <button title="Collapse all" onClick={() => p.setExpanded(new Set())}><ChevronsDownUp size={16} /></button>
           <button title="Refresh from disk" onClick={p.onRefresh}><RefreshCw size={15} /></button>
         </div>
@@ -190,6 +239,7 @@ export default function Sidebar(p: Props) {
           <button onClick={() => startCreate('file', target)} disabled={!target} title={targetName ? `New empty file in ${targetName}` : 'Open a folder first'}><FilePlus2 size={14} /> New file</button>
           <button onClick={() => startCreate('dir', target)} disabled={!target} title={targetName ? `New empty folder in ${targetName}` : 'Open a folder first'}><FolderPlus size={14} /> New folder</button>
           <button onClick={p.onAddFolder} title="Add a folder from your computer"><FolderInput size={14} /> Add folder…</button>
+          <button onClick={p.onOpenFiles} title="Open one or more files from your computer"><FileUp size={14} /> Open files…</button>
         </div>
         {targetName && <div className="add-target">New items go in <b>{targetName}</b></div>}
       </div>
@@ -201,22 +251,31 @@ export default function Sidebar(p: Props) {
 
       {menu && (
         <div className="ctx-menu" style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 200) }} onClick={(e) => e.stopPropagation()}>
-          {(!menu.node || (menu.node.kind === 'dir' && !menu.node.locked)) && (
+          {(!menu.node || (menu.node.kind === 'dir' && !menu.node.locked && !menu.node.loose)) && (
             <>
               <button onClick={() => { startCreate('file', menu.node?.path ?? p.defaultDir); setMenu(null) }}><FilePlus2 size={14} /> New doc</button>
               <button onClick={() => { startCreate('dir', menu.node?.path ?? p.defaultDir); setMenu(null) }}><FolderPlus size={14} /> New folder</button>
             </>
           )}
-          {(!menu.node || menu.node.root) && (
+          {(!menu.node || (menu.node.root && !menu.node.loose)) && (
             <button onClick={() => { p.onAddFolder(); setMenu(null) }}><FolderInput size={14} /> Add folder…</button>
           )}
-          {menu.node?.root && (
+          {(!menu.node || menu.node.loose) && (
+            <button onClick={() => { p.onOpenFiles(); setMenu(null) }}><FileUp size={14} /> Open files…</button>
+          )}
+          {menu.node?.loose && menu.node.root && (
+            <button onClick={() => { p.onCloseAllFiles(); setMenu(null) }}><X size={14} /> Close all open files</button>
+          )}
+          {menu.node?.loose && !menu.node.root && (
+            <button onClick={() => { p.onCloseFile(menu.node!.path); setMenu(null) }}><X size={14} /> Close</button>
+          )}
+          {menu.node?.root && !menu.node.loose && (
             <button onClick={() => { p.onCloseFolder(menu.node!.path); setMenu(null) }}><X size={14} /> Close folder</button>
           )}
           {!menu.node && p.tree.length > 1 && (
             <button onClick={() => { p.onCloseAll(); setMenu(null) }}><FolderX size={14} /> Close all folders</button>
           )}
-          {menu.node && !menu.node.root && (
+          {menu.node && !menu.node.root && !menu.node.loose && (
             <>
               <button onClick={() => { setPending({ type: 'rename', node: menu.node! }); setMenu(null) }}><Pencil size={14} /> Rename</button>
               <button className="danger" onClick={() => { p.onDelete(menu.node!); setMenu(null) }}><Trash2 size={14} /> Delete</button>
@@ -258,6 +317,6 @@ function NameInput({ depth, kind, initial, onSubmit, onCancel }: { depth: number
 }
 
 function flattenDirs(nodes: DocNode[], acc: string[] = []): string[] {
-  for (const n of nodes) if (n.kind === 'dir' && !n.locked) { acc.push(n.path); flattenDirs(n.children ?? [], acc) }
+  for (const n of nodes) if (n.kind === 'dir' && !n.locked && !n.loose) { acc.push(n.path); flattenDirs(n.children ?? [], acc) }
   return acc
 }

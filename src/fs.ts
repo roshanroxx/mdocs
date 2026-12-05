@@ -8,10 +8,11 @@ export type FileHandle = FileSystemFileHandle
 export interface DocNode {
   kind: 'file' | 'dir'
   name: string
-  path: string // "<workspaceId>/docs/api/auth.md" — first segment identifies the open folder
+  path: string // "<workspaceId>/docs/api/auth.md"  first segment identifies the open folder
   handle: FileHandle | DirHandle
   children?: DocNode[]
   root?: boolean // a top-level workspace folder
+  loose?: boolean // individually opened file (or the "Open files" group), not part of a folder
   locked?: boolean // workspace folder whose permission must be re-granted
 }
 
@@ -37,9 +38,38 @@ export async function pickDirectory(): Promise<DirHandle> {
   return (window as any).showDirectoryPicker({ id: 'mdocs', mode: 'readwrite' })
 }
 
+/** Individually opened files live under this pseudo-folder in the tree. */
+export const LOOSE = '~files'
+
+/** Pick one or more files from the device. */
+export async function pickFiles(): Promise<FileHandle[]> {
+  return (window as any).showOpenFilePicker({
+    id: 'mdocs-files',
+    multiple: true,
+    types: [{
+      description: 'Docs, photos & PDFs',
+      accept: {
+        'text/markdown': ['.md', '.markdown', '.mdx'],
+        'text/plain': ['.txt'],
+        'image/*': ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.bmp', '.ico'],
+        'application/pdf': ['.pdf'],
+      },
+    }],
+  })
+}
+
+/** Ask where to save a new file (used to convert an individually opened .txt). */
+export async function pickSaveFile(suggestedName: string): Promise<FileHandle> {
+  return (window as any).showSaveFilePicker({
+    id: 'mdocs-files',
+    suggestedName,
+    types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md'] } }],
+  })
+}
+
 /** Returns true when we have (or were just granted) read/write permission. */
-export async function ensurePermission(h: FileSystemHandle, request: boolean): Promise<boolean> {
-  const opts = { mode: 'readwrite' }
+export async function ensurePermission(h: FileSystemHandle, request: boolean, mode: 'read' | 'readwrite' = 'readwrite'): Promise<boolean> {
+  const opts = { mode }
   const anyH = h as any
   if ((await anyH.queryPermission(opts)) === 'granted') return true
   if (!request) return false
@@ -139,7 +169,7 @@ async function copyDir(src: DirHandle, dst: DirHandle) {
   }
 }
 
-/** Rename or move a file/folder — also between two different open folders. */
+/** Rename or move a file/folder  also between two different open folders. */
 export async function moveEntry(srcRoot: DirHandle, srcRel: string, node: DocNode, dstDir: DirHandle, newName: string) {
   if (await exists(dstDir, newName)) throw new Error(`"${newName}" already exists`)
   const h = node.handle as any

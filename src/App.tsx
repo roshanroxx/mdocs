@@ -3,7 +3,7 @@ import type { Editor as TEditor } from '@tiptap/react'
 import {
   BookOpen, PenLine, Code2, Palette as PaletteIcon, Search, PanelLeft, FolderOpen, ShieldCheck,
   FileText, Sparkles, Keyboard, FolderTree, Wand2, ListTree, Check, CircleAlert, Loader2, FileType, Plus,
-  History, Folder, X, Lock, Heart, Coffee, FileDown,
+  History, Folder, X, Lock, Heart, Coffee, FileDown, FileUp,
 } from 'lucide-react'
 import { DONATE_URL, REPO_URL } from './config'
 import Editor, { getMarkdown, imageIO, type Heading } from './Editor'
@@ -13,7 +13,7 @@ import MediaView, { formatBytes } from './MediaView'
 import { exportToPdf } from './exportPdf'
 import {
   type DirHandle, type DocNode, type FileHandle, baseName, createDir, createFile, ensurePermission, exists,
-  flatten, fsSupported, getDir, idbGet, idbSet, isTxt, joinPath, mediaKind, type MediaKind, moveEntry, parentPath, pickDirectory,
+  flatten, fsSupported, getDir, idbGet, idbSet, isTxt, joinPath, mediaKind, type MediaKind, LOOSE, pickFiles, pickSaveFile, moveEntry, parentPath, pickDirectory,
   readFile, removeEntry, scan, writeFile,
 } from './fs'
 import { slugify, splitFrontMatter, txtToMarkdown } from './convert'
@@ -27,6 +27,10 @@ interface OpenDoc {
   media?: MediaKind; url?: string; size?: number // photos & PDFs: view only
 }
 interface Workspace { id: string; handle: DirHandle; granted: boolean }
+/** A file opened on its own (not through a folder). */
+interface LooseFile { id: string; handle: FileHandle; granted: boolean }
+const isLoose = (path: string) => path === LOOSE || path.startsWith(LOOSE + '/')
+const looseMode = (name: string) => (mediaKind(name) ? 'read' : 'readwrite') as 'read' | 'readwrite'
 
 const newId = () => Math.random().toString(36).slice(2, 8)
 async function sameEntry(a: DirHandle, b: DirHandle) {
@@ -39,6 +43,8 @@ const MOD = isMac ? '⌘' : 'Ctrl'
 export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [loose, setLooseState] = useState<LooseFile[]>([])
+  const looseRef = useRef<LooseFile[]>([])
   const [recent, setRecent] = useState<DirHandle[]>([])
   const [ready, setReady] = useState(false)
   const [tree, setTree] = useState<DocNode[]>([])
@@ -96,6 +102,10 @@ export default function App() {
   }
   /** Path for display: workspace id replaced by the folder's name. */
   const displayPath = (path: string) => {
+    if (isLoose(path)) {
+      const f = looseRef.current.find((x) => `${LOOSE}/${x.id}` === path)
+      return 'Open files' + (f ? '/' + f.handle.name : '')
+    }
     const i = path.indexOf('/')
     const id = i < 0 ? path : path.slice(0, i)
     const ws = wsRef.current.find((w) => w.id === id)
@@ -104,6 +114,12 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     const t: DocNode[] = []
+    if (looseRef.current.length) {
+      t.push({
+        kind: 'dir', name: 'Open files', path: LOOSE, handle: null as any, root: true, loose: true,
+        children: looseRef.current.map((f) => ({ kind: 'file' as const, name: f.handle.name, path: `${LOOSE}/${f.id}`, handle: f.handle, loose: true, locked: !f.granted })),
+      })
+    }
     for (const ws of wsRef.current) {
       const children = ws.granted ? await scan(ws.handle, ws.id, { media: mediaRef.current }).catch(() => []) : []
       t.push({ kind: 'dir', name: ws.handle.name, path: ws.id, handle: ws.handle, root: true, locked: !ws.granted, children })
@@ -116,6 +132,68 @@ export default function App() {
     wsRef.current = list
     setWorkspaces(list)
     idbSet('workspaces', list.map(({ id, handle }) => ({ id, handle }))).catch(() => {})
+  }
+
+  const setLoose = (list: LooseFile[]) => {
+    looseRef.current = list
+    setLooseState(list)
+    idbSet('files', list.map(({ id, handle }) => ({ id, handle }))).catch(() => {})
+  }
+
+  /** Open individual files (from the picker or dropped from the desktop). */
+  async function addFiles(handles: FileHandle[]) {
+    const added: string[] = []
+    let list = looseRef.current
+    for (const h of handles) {
+      let existing: LooseFile | undefined
+      for (const f of list) if (await sameEntry(f.handle as any, h as any)) existing = f
+      if (existing) { added.push(existing.id); continue }
+      const granted = await ensurePermission(h, true, looseMode(h.name)).catch(() => false)
+      const f: LooseFile = { id: newId(), handle: h, granted }
+      list = [...list, f]
+      added.push(f.id)
+    }
+    setLoose(list)
+    const t = await refresh()
+    setExpanded((s) => new Set(s).add(LOOSE))
+    const first = added[0] && flatten(t).find((n) => n.path === `${LOOSE}/${added[0]}`)
+    if (first) await openNode(first)
+  }
+
+  async function openFiles() {
+    try {
+      const hs = await pickFiles()
+      await flush()
+      await addFiles(hs)
+    } catch (e: any) {
+      if (e?.name !== 'AbortError') notify(e.message)
+    }
+  }
+
+  async function closeFile(path: string) {
+    await flush()
+    if (docRef.current?.path === path) setDoc(null)
+    setLoose(looseRef.current.filter((f) => `${LOOSE}/${f.id}` !== path))
+    await refresh()
+  }
+
+  async function closeAllFiles() {
+    await flush()
+    if (docRef.current && isLoose(docRef.current.path)) setDoc(null)
+    setLoose([])
+    await refresh()
+  }
+
+  /** Files/folders dropped onto the sidebar from the desktop. */
+  async function onDropHandles(handles: FileSystemHandle[]) {
+    await flush()
+    const files: FileHandle[] = []
+    for (const h of handles) {
+      if (h.kind === 'directory') await addWorkspace(h as DirHandle)
+      else if (/\.(md|markdown|mdx|txt)$/i.test(h.name) || mediaKind(h.name)) files.push(h as FileHandle)
+      else notify(`Can't open "${h.name}"  only Markdown, text, photos and PDFs`)
+    }
+    if (files.length) await addFiles(files)
   }
 
   async function addRecent(h: DirHandle) {
@@ -142,7 +220,7 @@ export default function App() {
         return notify(`"${h.name}" is already open`)
       }
     }
-    if (!(await ensurePermission(h, true))) return notify('Permission denied — MDocs needs read & write access to edit files.')
+    if (!(await ensurePermission(h, true))) return notify('Permission denied  MDocs needs read & write access to edit files.')
     const ws: Workspace = { id: newId(), handle: h, granted: true }
     setWs([...wsRef.current, ws])
     await addRecent(h)
@@ -184,7 +262,7 @@ export default function App() {
 
   useEffect(() => {
     // Dev-only test hook: open a sandboxed browser folder (OPFS) without the native picker.
-    if (import.meta.env.DEV) (window as any).__mdocsOpen = addWorkspace
+    if (import.meta.env.DEV) Object.assign(window as any, { __mdocsOpen: addWorkspace, __mdocsOpenFiles: addFiles })
     if (!fsSupported()) return
     ;(async () => {
       try {
@@ -193,9 +271,12 @@ export default function App() {
         if (!saved.length && legacy) saved = [{ id: newId(), handle: legacy }]
         const list = await Promise.all(saved.map(async (w) => ({ ...w, granted: await ensurePermission(w.handle, false).catch(() => false) })))
         setWs(list)
+        const savedFiles = (await idbGet<{ id: string; handle: FileHandle }[]>('files')) ?? []
+        looseRef.current = await Promise.all(savedFiles.map(async (f) => ({ ...f, granted: await ensurePermission(f.handle, false, looseMode(f.handle.name)).catch(() => false) })))
+        setLooseState(looseRef.current)
         setRecent((await idbGet<DirHandle[]>('recent')) ?? (legacy ? [legacy] : []))
         const t = await refresh()
-        setExpanded(new Set(list.map((w) => w.id)))
+        setExpanded(new Set([LOOSE, ...list.map((w) => w.id)]))
         const last = localStorage.getItem('mdocs.lastDoc')
         const node = last && flatten(t).find((n) => n.path === last && n.kind === 'file')
         if (node) openNode(node)
@@ -217,7 +298,7 @@ export default function App() {
 
   /** Folder where "New doc" goes when nothing more specific is chosen. */
   const defaultDir = () => {
-    if (doc) return parentPath(doc.path)
+    if (doc && !isLoose(doc.path)) return parentPath(doc.path)
     return wsRef.current.find((w) => w.granted)?.id ?? null
   }
 
@@ -271,7 +352,7 @@ export default function App() {
           d.fm = fm
           body.current = b
           setDocKey((k) => k + 1)
-          notify('Reloaded — the file was changed on disk')
+          notify('Reloaded  the file was changed on disk')
         }
       } catch { /* file removed */ }
     }
@@ -283,12 +364,17 @@ export default function App() {
   async function openNode(node: DocNode) {
     if (node.kind !== 'file') return
     await flush()
+    if (node.loose && node.locked) {
+      if (!(await ensurePermission(node.handle, true, looseMode(node.name)).catch(() => false))) return notify('Permission denied.')
+      setLoose(looseRef.current.map((f) => (`${LOOSE}/${f.id}` === node.path ? { ...f, granted: true } : f)))
+      await refresh()
+    }
     try {
       const fh = node.handle as FileHandle
       const media = mediaKind(node.name)
       let b = ''
       if (media) {
-        // Photos & PDFs: view only — never read as text, never saved.
+        // Photos & PDFs: view only  never read as text, never saved.
         const file = await fh.getFile()
         setDoc({ path: node.path, handle: fh, fm: '', txt: false, lastModified: file.lastModified, media, url: URL.createObjectURL(file), size: file.size })
       } else {
@@ -325,7 +411,7 @@ export default function App() {
   async function openPath(path: string, t = tree) {
     const node = flatten(t).find((n) => n.path === path)
     if (node) return openNode(node)
-    // Not in the scanned tree (e.g. inside an ignored folder) — try directly.
+    // Not in the scanned tree (e.g. inside an ignored folder)  try directly.
     try {
       const { root, rel } = loc(path)
       const fh = await (await getDir(root, parentPath(rel))).getFileHandle(baseName(rel))
@@ -374,6 +460,10 @@ export default function App() {
     imageIO.save = async (file) => {
       const d = docRef.current
       if (!d) return null
+      if (isLoose(d.path)) {
+        notify('To paste images, open the folder that contains this file (Add folder…)')
+        return null
+      }
       const { root: r, rel: docRel } = loc(d.path)
       const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg')
       const base = slugify(file.name.replace(/\.[^.]+$/, '')) || 'image'
@@ -452,6 +542,18 @@ export default function App() {
   async function convertTxt() {
     if (!doc) return
     await flush()
+    if (isLoose(doc.path)) {
+      try {
+        const fh = await pickSaveFile(doc.handle.name.replace(/\.txt$/i, '.md'))
+        await writeFile(fh, txtToMarkdown(body.current))
+        await addFiles([fh])
+        setMode('edit')
+        notify(`Converted to ${fh.name}  the original .txt was kept`)
+      } catch (e: any) {
+        if (e?.name !== 'AbortError') notify(e.message)
+      }
+      return
+    }
     const { root, rel } = loc(doc.path)
     const dir = await getDir(root, parentPath(rel))
     let name = baseName(doc.path).replace(/\.txt$/i, '.md'), i = 2
@@ -460,7 +562,7 @@ export default function App() {
     const t = await refresh()
     setMode('edit')
     await openPath(joinPath(parentPath(doc.path), name), t)
-    notify(`Converted to ${name} — the original .txt was kept`)
+    notify(`Converted to ${name}  the original .txt was kept`)
   }
 
   async function createStarter() {
@@ -478,7 +580,7 @@ export default function App() {
   }
 
   // ---------------------------------------------------------------- modes
-  // Reading mode hides the sidebar temporarily — never changes the saved setting.
+  // Reading mode hides the sidebar temporarily  never changes the saved setting.
   const [readSidebar, setReadSidebar] = useState(false)
   const sidebarVisible = mode === 'read' ? readSidebar : settings.sidebar
   const toggleSidebar = () => (mode === 'read' ? setReadSidebar(!readSidebar) : set({ sidebar: !settings.sidebar }))
@@ -496,13 +598,13 @@ export default function App() {
     if (!isMd || !doc) return
     await flush()
     if (mode === 'source') {
-      // the rich view isn't mounted in raw-markdown mode — switch, then export
+      // the rich view isn't mounted in raw-markdown mode  switch, then export
       switchMode('edit')
       return void setTimeout(exportPdf, 350)
     }
     const el = editorRef.current?.view.dom as HTMLElement | undefined
     if (!el) return
-    const title = baseName(doc.path).replace(/\.(md|markdown|mdx)$/i, '')
+    const title = doc.handle.name.replace(/\.(md|markdown|mdx)$/i, '')
     notify('Choose “Save as PDF” as the printer')
     await exportToPdf(el, title, `font-${settings.font}`)
   }
@@ -563,6 +665,7 @@ export default function App() {
       cmd('sidebar', 'Toggle sidebar', () => toggleSidebar(), `${MOD}+\\`),
       cmd('toc', 'Toggle outline', () => set({ toc: !settings.toc })),
       cmd('folder', 'Add folder to workspace…', openFolder),
+      cmd('files', 'Open file(s)…', openFiles),
       ...workspaces.map((w) => cmd('close-' + w.id, `Close folder: ${w.handle.name}`, () => closeWorkspace(w.id))),
       ...recent.filter((r) => !workspaces.some((w) => w.handle.name === r.name)).map((r, i) => cmd('recent-' + i, `Open recent: ${r.name}`, () => addWorkspace(r))),
       cmd('refresh', 'Refresh files from disk', () => refresh()),
@@ -573,12 +676,12 @@ export default function App() {
       cmd('font-serif', 'Font: Serif', () => set({ font: 'serif' })),
       cmd('font-mono', 'Font: Mono', () => set({ font: 'mono' })),
     ]
-  }, [tree, doc, mode, settings, workspaces, recent])
+  }, [tree, doc, mode, settings, workspaces, recent, loose])
 
   // ================================================================ render
   if (!fsSupported()) return <Unsupported />
   if (!ready) return null
-  if (!workspaces.length) return <Welcome onOpen={openFolder} recent={recent} onOpenRecent={addWorkspace} onForget={forgetRecent} toast={toast} />
+  if (!workspaces.length && !loose.length) return <Welcome onOpenFiles={openFiles} onOpen={openFolder} recent={recent} onOpenRecent={addWorkspace} onForget={forgetRecent} toast={toast} />
 
   const showToc = settings.toc && headings.length >= 2 && isMd && mode !== 'source'
   const siblings = doc?.media === 'image'
@@ -604,6 +707,10 @@ export default function App() {
           onMove={(n, d) => moveTo(n, d)}
           onRefresh={() => refresh().then(() => notify('Files refreshed'))}
           onAddFolder={openFolder}
+          onOpenFiles={openFiles}
+          onCloseFile={closeFile}
+          onCloseAllFiles={closeAllFiles}
+          onDropHandles={onDropHandles}
           onCloseFolder={closeWorkspace}
           onCloseAll={closeAll}
           onGrant={grantAccess}
@@ -634,7 +741,7 @@ export default function App() {
             <button className="icon-btn" title={`Export to PDF (${MOD}+Shift+E)`} onClick={exportPdf}><FileDown size={17} /></button>
           )}
           {DONATE_URL && (
-            <a className="coffee-btn" href={DONATE_URL} target="_blank" rel="noopener noreferrer" title="MDocs is free — support its development" onClick={() => markNudge('donated')}>
+            <a className="coffee-btn" href={DONATE_URL} target="_blank" rel="noopener noreferrer" title="MDocs is free  support its development" onClick={() => markNudge('donated')}>
               <Coffee size={15} /><span>Support</span>
             </a>
           )}
@@ -648,7 +755,7 @@ export default function App() {
         <div className="body">
           {doc?.media && doc.url && (
             <MediaView
-              name={baseName(doc.path)}
+              name={doc.handle.name}
               kind={doc.media}
               url={doc.url}
               size={doc.size ?? 0}
@@ -846,7 +953,7 @@ function SettingsPanel({ settings, set, onClose }: { settings: Settings; set: (p
   )
 }
 
-function Welcome({ onOpen, recent, onOpenRecent, onForget, toast }: { onOpen: () => void; recent: DirHandle[]; onOpenRecent: (h: DirHandle) => void; onForget: (h: DirHandle) => void; toast: string | null }) {
+function Welcome({ onOpen, onOpenFiles, recent, onOpenRecent, onForget, toast }: { onOpen: () => void; onOpenFiles: () => void; recent: DirHandle[]; onOpenRecent: (h: DirHandle) => void; onForget: (h: DirHandle) => void; toast: string | null }) {
   return (
     <div className="welcome">
       <div className="welcome-card">
@@ -855,8 +962,9 @@ function Welcome({ onOpen, recent, onOpenRecent, onForget, toast }: { onOpen: ()
         <p className="tagline">A calm, Notion-style editor for the Markdown docs that live in your projects.</p>
         <div className="welcome-actions">
           <button className="btn primary big" onClick={onOpen}><FolderOpen size={18} /> Open a folder</button>
+          <button className="btn big" onClick={onOpenFiles}><FileUp size={18} /> Open files</button>
         </div>
-        <p className="perm"><ShieldCheck size={15} /> Your browser will ask for permission to view and edit the folder. Files stay on your device. Nothing is uploaded.</p>
+        <p className="perm"><ShieldCheck size={15} /> Your browser will ask for permission to view and edit what you open. Files stay on your device. Nothing is uploaded.</p>
         {recent.length > 0 && (
           <div className="recent">
             <div className="recent-title"><History size={14} /> Recent folders</div>
